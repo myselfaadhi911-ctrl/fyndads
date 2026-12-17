@@ -683,7 +683,7 @@ async function createEmployee() {
       <div class="field"><label class="label" for="eMail">Work email</label><input class="input" id="eMail" name="email" type="email" required></div>
       <div class="field"><label class="label" for="eTitle">Job title</label><input class="input" id="eTitle" name="job_title" required placeholder="e.g. Video editor"></div>
     </div>
-    <div class="field"><label class="label" for="eDept">Department</label><input class="input" id="eDept" name="department" value="Marketing" required></div>
+    <div class="field"><label class="label" for="eDept">Department</label><input class="input" id="eDept" name="department" value="FYNDADZ" required></div>
     <div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="close">Cancel</button><button class="btn btn-primary" type="submit">${icon('mail')}Create &amp; send invite</button></div>
   </form>`);
   $('#newEmployeeForm').addEventListener('submit', async ev => {
