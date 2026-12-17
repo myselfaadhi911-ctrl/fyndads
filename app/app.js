@@ -1,75 +1,776 @@
 /* FYNDADS Workspace — Supabase-backed PWA */
-const SUPABASE_URL='https://wxbybbpxkjfeklhqxkul.supabase.co';
-const SUPABASE_KEY='sb_publishable_AQGiQljqIZA-HcxXZxP5lw_BNPIVnsh';
-const ADMIN_EMAIL='myselfaadhi911@gmail.com';
-const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
-const $=s=>document.querySelector(s);
-const state={session:null,user:null,profile:null,employees:[],tasks:[],attendance:[],updates:[],page:'overview',isAdmin:false};
-const fmtDate=d=>new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeZone:'Asia/Kolkata'}).format(new Date(d));
-const fmtTime=d=>new Intl.DateTimeFormat('en-IN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date(d));
-const initials=n=>(n||'F').split(' ').map(x=>x[0]).join('').slice(0,2).toUpperCase();
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function toast(s){const t=$('#toast');t.textContent=s;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2600)}
-function setAuthMessage(s){$('#authMessage').textContent=s}
-function showModal(html){$('#modalContent').innerHTML=html;$('#modal').classList.remove('hidden')}
-function closeModal(){$('#modal').classList.add('hidden');$('#modalContent').innerHTML=''}
-$('#closeModal').addEventListener('click',closeModal);$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
-$('#loginForm').addEventListener('submit',async e=>{e.preventDefault();const email=$('#loginEmail').value.trim().toLowerCase();setAuthMessage('Sending your secure link…');const {error}=await db.auth.signInWithOtp({email,options:{emailRedirectTo:location.href,shouldCreateUser:true}});setAuthMessage(error?error.message:'Check your inbox. Your secure sign-in link is on its way.');});
-async function activateAdmin(){if(!state.session){setAuthMessage('Sign in first using your administrator email.');return}const {data,error}=await db.functions.invoke('fyndads-auth-admin',{body:{action:'claim_admin'}});if(error){toast(error.message);return}await db.auth.refreshSession();toast(data?.message||'Admin access enabled');await boot()}$('#claimAdmin').addEventListener('click',activateAdmin);$('#activateAdmin').addEventListener('click',activateAdmin);
-$('#signOut').addEventListener('click',async()=>{await db.auth.signOut();state.session=null;state.user=null;state.profile=null;$('#appView').classList.add('hidden');$('#authView').classList.remove('hidden')});
-$('#mobileMenu').addEventListener('click',()=>$('.sidebar').classList.toggle('open'));
-$('#mainNav').addEventListener('click',e=>{const b=e.target.closest('[data-page]');if(!b)return;go(b.dataset.page);$('.sidebar').classList.remove('open')});
-function go(page){state.page=page;document.querySelectorAll('.nav-item[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));const titles={overview:'Overview',attendance:'Attendance',tasks:'Tasks',team:'Team & ID cards',reports:'Reports'};$('#pageTitle').textContent=titles[page]||'Overview';$('#pageEyebrow').textContent=state.isAdmin?'ADMIN WORKSPACE':'YOUR WORKSPACE';render()}
-async function loadData(){const [emps,tasks,att,updates]=await Promise.all([db.from('employees').select('*').eq('is_active',true).order('employee_code'),db.from('tasks').select('*').order('created_at',{ascending:false}),state.isAdmin?db.from('attendance').select('*').order('check_in_at',{ascending:false}).limit(100):db.rpc('employee_attendance_today'),db.from('task_updates').select('*').order('created_at',{ascending:false}).limit(40)]);if(emps.error)throw emps.error;if(tasks.error)throw tasks.error;if(att.error)throw att.error;if(updates.error)throw updates.error;state.employees=emps.data||[];state.tasks=tasks.data||[];state.attendance=att.data||[];state.updates=updates.data||[];state.profile=state.employees.find(x=>x.user_id===state.user.id)||state.employees.find(x=>(x.email||'').toLowerCase()===(state.user.email||'').toLowerCase());if(!state.profile)throw new Error('Your email is not linked to an active FYNDADS employee profile. Ask the administrator to add your work email.')}
-async function boot(){
- const {data:{session}}=await db.auth.getSession();
- state.session=session;state.user=session?.user||null;
- if(!session){$('#appView').classList.add('hidden');$('#authView').classList.remove('hidden');$('#activateAdmin').classList.add('hidden');return}
- state.isAdmin=state.user.app_metadata?.role==='admin';
- const isAdminEmail=(state.user.email||'').toLowerCase()===ADMIN_EMAIL;
- $('#authView').classList.add('hidden');$('#appView').classList.remove('hidden');
- // Keep admin activation available even when the employee profile has not loaded yet.
- $('#activateAdmin').classList.toggle('hidden',!isAdminEmail||state.isAdmin);
- $('#claimAdmin').classList.add('hidden');
- document.querySelectorAll('.admin-only').forEach(x=>x.classList.toggle('hidden',!state.isAdmin));
- try{
-  await loadData();
-  state.isAdmin=state.user.app_metadata?.role==='admin';
-  $('#activateAdmin').classList.toggle('hidden',!isAdminEmail||state.isAdmin);
-  document.querySelectorAll('.admin-only').forEach(x=>x.classList.toggle('hidden',!state.isAdmin));
-  $('#userName').textContent=state.profile.full_name;
-  $('#userRole').textContent=state.isAdmin?'Workspace administrator':state.profile.job_title;
-  $('#userInitials').textContent=initials(state.profile.full_name);
-  go(state.page);
-  const qrEmployee=new URLSearchParams(location.search).get('employee');
-  if(qrEmployee){const match=state.employees.find(e=>e.employee_code===qrEmployee);if(match)showEmployee(match.id)}
- }catch(e){
-  $('#userName').textContent=state.user.email||'Signed in';
-  $('#userRole').textContent=state.isAdmin?'Workspace administrator':'Account setup needed';
-  $('#pageContent').innerHTML='<div class="empty">'+esc(e.message)+'</div>';
-  toast(e.message);
- }
+const SUPABASE_URL = 'https://wxbybbpxkjfeklhqxkul.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_AQGiQljqIZA-HcxXZxP5lw_BNPIVnsh';
+const ADMIN_EMAIL = 'myselfaadhi911@gmail.com';
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const { TZ, STATUSES, esc, initials, dayKey, greeting, nextEmployeeCode, isOverdue, duration, filterTasks, countBy, ago, sortTasks } = window.FW;
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+const state = {
+  session: null, user: null, profile: null, isAdmin: false, bootedFor: null, loadedAt: null,
+  employees: [], tasks: [], attendance: [], updates: [],
+  page: 'overview',
+  taskView: localStorage.getItem('fw-task-view') === 'list' ? 'list' : 'board',
+  taskStatus: 'all', taskQuery: '', taskAssignee: 'all', teamQuery: '', attEmployee: 'all',
+  timer: null,
+};
+
+const STATUS_LABEL = { todo: 'To do', in_progress: 'In progress', review: 'In review', completed: 'Completed' };
+const PAGES = {
+  overview: { title: 'Overview', sub: 'Your workspace at a glance' },
+  attendance: { title: 'Attendance', sub: 'Time & presence' },
+  tasks: { title: 'Tasks', sub: 'Work tracker' },
+  team: { title: 'Team & ID cards', sub: 'People directory' },
+  reports: { title: 'Reports', sub: 'Operations insights' },
+};
+
+/* ---------- Formatting ---------- */
+const fmt = opts => d => new Intl.DateTimeFormat('en-IN', { timeZone: TZ, ...opts }).format(new Date(d));
+const fmtDate = fmt({ dateStyle: 'medium' });
+const fmtDay = fmt({ weekday: 'short', day: 'numeric', month: 'short' });
+const fmtLong = fmt({ weekday: 'long', day: 'numeric', month: 'long' });
+const fmtTime = fmt({ hour: '2-digit', minute: '2-digit' });
+const icon = name => `<svg class="i" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const hue = s => [...String(s || '')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 5;
+const avatar = (name, size = '') => `<span class="avatar ${size} c${hue(name)}">${esc(initials(name))}</span>`;
+const statusBadge = s => `<span class="badge s-${esc(s)}"><span class="dot"></span>${esc(STATUS_LABEL[s] || s)}</span>`;
+const prio = p => `<span class="prio p-${esc(p)}">${icon('flag')}${esc(p || 'normal')}</span>`;
+const due = t => {
+  if (!t.due_at) return '';
+  const late = isOverdue(t);
+  return `<span class="due ${late ? 'late' : ''}">${icon('calendar')}${late ? 'Overdue · ' : ''}${fmtDay(t.due_at)}</span>`;
+};
+const emptyState = (ic, title, text = '') => `<div class="empty">${icon(ic)}<strong>${esc(title)}</strong>${text ? `<span>${esc(text)}</span>` : ''}</div>`;
+const firstName = n => String(n || '').trim().split(/\s+/)[0] || 'there';
+
+/* ---------- Data helpers ---------- */
+const emp = id => state.employees.find(e => e.id === id);
+const myTasks = () => state.isAdmin ? state.tasks : state.tasks.filter(t => t.assigned_to === state.profile?.id);
+const today = () => dayKey(new Date());
+const todayRecords = empId => state.attendance.filter(a => dayKey(a.check_in_at) === today() && (!empId || a.employee_id === empId));
+const openShift = () => todayRecords(state.profile?.id).find(a => !a.check_out_at);
+const workedMs = (records, now = Date.now()) => records.reduce((sum, a) => sum + Math.max(0, new Date(a.check_out_at || now) - new Date(a.check_in_at)), 0);
+const latestProgress = taskId => state.updates.find(u => u.task_id === taskId)?.progress_percent;
+
+/* ---------- Theme ---------- */
+const THEME_BG = { light: '#f5f6fa', dark: '#0b0c10' };
+const currentTheme = () => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  $$('.theme-toggle').forEach(b => {
+    b.innerHTML = icon(theme === 'dark' ? 'sun' : 'moon');
+    b.setAttribute('aria-label', theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+    b.title = b.getAttribute('aria-label');
+  });
+  const metas = $$('meta[name="theme-color"]');
+  metas.forEach((m, i) => i ? m.remove() : (m.removeAttribute('media'), m.setAttribute('content', THEME_BG[theme])));
 }
-function stat(label,value,foot,icon){return '<div class="stat"><div class="stat-top"><span>'+label+'</span><span class="stat-icon">'+icon+'</span></div><div class="stat-value">'+value+'</div><div class="stat-foot">'+foot+'</div></div>'+updatesPanel()}
-function taskStatus(t){return ({todo:'To do',in_progress:'In progress',review:'In review',completed:'Completed'})[t]||t}
-function taskTag(t){return '<span class="tag '+(t==='completed'?'green':t==='review'?'amber':'')+'">'+taskStatus(t)+'</span>'}
-function render(){const c=$('#pageContent');if(state.page==='overview')c.innerHTML=overview();if(state.page==='attendance')c.innerHTML=attendancePage();if(state.page==='tasks')c.innerHTML=tasksPage();if(state.page==='team')c.innerHTML=teamPage();if(state.page==='reports'&&state.isAdmin)c.innerHTML=reportsPage();wirePage()}
-function overview(){const mine=state.isAdmin?state.tasks:state.tasks.filter(t=>t.assigned_to===state.profile.id);const done=mine.filter(t=>t.status==='completed').length;const open=mine.filter(t=>t.status!=='completed').length;const today=state.attendance.filter(a=>new Date(a.check_in_at).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})===new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}));const checked=today.some(a=>!a.check_out_at);const recent=mine.slice(0,4);return '<div class="welcome"><div><p class="eyebrow">WELCOME BACK</p><h1>Let’s make today <span style="color:var(--violet)">count.</span></h1><p>Your team, tasks and time — all in one place.</p></div><span class="date-chip">'+fmtDate(new Date())+'</span></div><div class="grid">'+stat('TEAM MEMBERS',state.isAdmin?state.employees.length:'—',state.isAdmin?'Active profiles':'Your workspace','♙')+stat('OPEN TASKS',open,'Assigned to you','▤')+stat('COMPLETED',done,'Tasks completed','✓')+stat('ATTENDANCE',checked?'Checked in':today.length?'Completed':'Not started','Today · India time','◷')+'</div><div class="panel-grid"><section class="panel"><div class="panel-head"><h3>My priorities</h3><button class="btn secondary" data-go="tasks">View tasks</button></div>'+(recent.length?recent.map(t=>'<div class="activity"><span class="bullet"></span><div style="flex:1"><strong>'+esc(t.title)+'</strong><small>'+taskStatus(t.status)+' · '+esc(t.priority)+' priority</small></div>'+taskTag(t.status)+'</div>').join(''):'<div class="empty">No tasks assigned yet.</div>')+'</section><section class="panel"><div class="panel-head"><h3>Today at a glance</h3><span class="pill">Live workspace</span></div><div class="check-time">'+(today[0]?.check_in_at?fmtTime(today[0].check_in_at):'— —')+'</div><p class="muted">First check-in · India Standard Time</p><div class="progress-line"><span style="width:'+(done+open?Math.round(done/(done+open)*100):0)+'%"></span></div><p class="fine">'+done+' of '+(done+open)+' assigned tasks completed</p></section></div>'+(state.isAdmin?'<div class="section-head"><h3>Team pulse</h3><button class="btn secondary" data-go="team">Manage team</button></div><div class="employee-grid">'+state.employees.slice(0,3).map(emp=>'<div class="employee-card"><div class="employee-top"><div class="avatar">'+initials(emp.full_name)+'</div><div><div class="employee-name">'+esc(emp.full_name)+'</div><div class="employee-sub">'+esc(emp.job_title)+'</div></div></div><div class="employee-code">'+esc(emp.employee_code)+'</div></div>').join('')+'</div>'+updatesPanel():'')}
-function attendancePage(){const todayKey=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});const open=state.attendance.find(a=>a.employee_id===state.profile.id&&!a.check_out_at&&new Date(a.check_in_at).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})===todayKey);return '<div class="welcome"><div><p class="eyebrow">TIME & PRESENCE</p><h1>Attendance</h1><p>Record your workday. Location is requested only when you punch in or out.</p></div><span class="date-chip">'+fmtDate(new Date())+'</span></div><section class="panel check-panel"><div><p class="eyebrow">TODAY’S STATUS</p><div class="check-time">'+(open?'You’re checked in':'Ready when you are')+'</div><p class="muted">'+(open?'Started at '+fmtTime(open.check_in_at):'GPS permission is requested at punch time only.')+'</p></div><button id="punchButton" class="btn primary">'+(open?'Check out':'Check in')+' ↗</button></section><div class="section-head"><h3>Recent attendance</h3></div><section class="panel table-wrap"><table class="data-table"><thead><tr><th>DATE</th><th>CHECK IN</th><th>CHECK OUT</th><th>STATUS</th></tr></thead><tbody>'+state.attendance.slice(0,20).map(a=>'<tr><td>'+fmtDate(a.check_in_at)+'</td><td>'+fmtTime(a.check_in_at)+'</td><td>'+(a.check_out_at?fmtTime(a.check_out_at):'—')+'</td><td>'+(a.check_out_at?'<span class="tag green">Complete</span>':'<span class="tag amber">In progress</span>')+'</td></tr>').join('')+'</tbody></table></section>'}
-function tasksPage(){const list=state.isAdmin?state.tasks:state.tasks.filter(t=>t.assigned_to===state.profile.id);return '<div class="welcome"><div><p class="eyebrow">WORK TRACKER</p><h1>Tasks</h1><p>Stay clear on what matters next.</p></div>'+(state.isAdmin?'<button class="btn primary" id="newTask">＋ Create task</button>':'')+'</div><div class="toolbar"><select id="taskFilter"><option value="all">All statuses</option><option value="todo">To do</option><option value="in_progress">In progress</option><option value="review">In review</option><option value="completed">Completed</option></select></div><div id="taskList" class="task-list" style="margin-top:15px">'+list.map(taskCard).join('')+'</div>'}
-function taskCard(t){const emp=state.employees.find(e=>e.id===t.assigned_to);return '<article class="task-card"><div><h4>'+esc(t.title)+'</h4><p>'+esc(t.description||'No description')+'</p><div class="task-meta">'+taskTag(t.status)+'<span class="tag">'+esc(t.priority)+' priority</span>'+(state.isAdmin?'<span class="tag">'+esc(emp?.full_name||'Team member')+'</span>':'')+(t.due_at?'<span class="tag">Due '+fmtDate(t.due_at)+'</span>':'')+'</div></div><div class="toolbar">'+(state.isAdmin?'<button class="btn secondary" data-task-edit="'+t.id+'">Edit</button>':'<button class="btn secondary" data-task-update="'+t.id+'">Update progress</button>')+'</div></article>'}
-function teamPage(){return '<div class="welcome"><div><p class="eyebrow">PEOPLE DIRECTORY</p><h1>Team & ID cards</h1><p>Meet the people behind the work. Open any profile to view its QR employee ID.</p></div>'+(state.isAdmin?'<button class="btn primary" id="newEmployee">＋ Add employee</button>':'')+'</div><div class="toolbar"><input id="employeeSearch" placeholder="Search team members…"></div><div id="employeeGrid" class="employee-grid" style="margin-top:16px">'+state.employees.map(employeeCard).join('')+'</div>'}
-function employeeCard(e){return '<article class="employee-card" data-employee="'+e.id+'"><div class="employee-top"><div class="avatar">'+initials(e.full_name)+'</div><div><div class="employee-name">'+esc(e.full_name)+'</div><div class="employee-sub">'+esc(e.job_title)+' · '+esc(e.department)+'</div></div></div><div class="employee-code" style="margin-top:13px">'+esc(e.employee_code)+'</div><div class="employee-actions"><button class="btn secondary" data-id="'+e.id+'">View QR ID</button>'+(state.isAdmin?'<button class="btn secondary" data-edit-employee="'+e.id+'">Edit profile</button>':'')+'</div></article>'}
-function updatesPanel(){const items=state.updates.slice(0,6);return '<section class="panel" style="margin-top:16px"><div class="panel-head"><h3>Latest progress updates</h3><span class="pill">Team activity</span></div>'+(items.length?items.map(u=>{const emp=state.employees.find(e=>e.id===u.employee_id);const task=state.tasks.find(t=>t.id===u.task_id);return '<div class="activity"><span class="bullet"></span><div style="flex:1"><strong>'+esc(emp?.full_name||'Team member')+' · '+esc(task?.title||'Task')+'</strong><small>'+esc(u.message)+' · '+fmtDate(u.created_at)+'</small></div><span class="tag">'+(u.progress_percent??0)+'%</span></div>'}).join(''):'<div class="empty">Progress updates from your team will appear here.</div>')+'</section>'}function reportsPage(){const completed=state.tasks.filter(t=>t.status==='completed').length;const total=state.tasks.length;const checked=state.attendance.filter(a=>new Date(a.check_in_at).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})===new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}));const statuses=['todo','in_progress','review','completed'];return '<div class="welcome"><div><p class="eyebrow">OPERATIONS INSIGHTS</p><h1>Reports</h1><p>A live snapshot of the team’s workload and attendance.</p></div><span class="date-chip">Updated just now</span></div><div class="grid">'+stat('ACTIVE EMPLOYEES',state.employees.length,'In employee directory','♙')+stat('TOTAL TASKS',total,'Across the workspace','▤')+stat('COMPLETION RATE',total?Math.round(completed/total*100)+'%':'0%','Tasks marked complete','✓')+stat('PUNCHED IN TODAY',checked.length,'Attendance records','◷')+'</div><div class="panel-grid"><section class="panel"><h3>Task distribution</h3>'+statuses.map(s=>{const n=state.tasks.filter(t=>t.status===s).length;return '<div class="activity"><div style="flex:1">'+taskStatus(s)+'<div class="progress-line" style="margin-top:8px"><span style="width:'+(total?n/total*100:0)+'%"></span></div></div><strong>'+n+'</strong></div>'}).join('')+'</section><section class="panel"><h3>Attendance today</h3>'+checked.map(a=>{const e=state.employees.find(x=>x.id===a.employee_id);return '<div class="activity"><span class="bullet"></span><div><strong>'+esc(e?.full_name||'Employee')+'</strong><small>'+fmtTime(a.check_in_at)+(a.check_out_at?' – '+fmtTime(a.check_out_at):' · Checked in')+'</small></div></div>'}).join('')+(checked.length?'':'<div class="empty">No attendance records yet today.</div>')+'</section></div>'+updatesPanel()}
-function wirePage(){document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.go)));const punch=$('#punchButton');if(punch)punch.addEventListener('click',punchAttendance);const newTask=$('#newTask');if(newTask)newTask.addEventListener('click',()=>taskForm());const newEmployee=$('#newEmployee');if(newEmployee)newEmployee.addEventListener('click',createEmployee);const filter=$('#taskFilter');if(filter)filter.addEventListener('change',()=>{const list=state.isAdmin?state.tasks:state.tasks.filter(t=>t.assigned_to===state.profile.id);$('#taskList').innerHTML=list.filter(t=>filter.value==='all'||t.status===filter.value).map(taskCard).join('')});document.querySelectorAll('[data-task-update]').forEach(b=>b.addEventListener('click',()=>updateTask(b.dataset.taskUpdate)));document.querySelectorAll('[data-task-edit]').forEach(b=>b.addEventListener('click',()=>taskForm(state.tasks.find(t=>t.id===b.dataset.taskEdit))));const search=$('#employeeSearch');if(search)search.addEventListener('input',()=>{$('#employeeGrid').innerHTML=state.employees.filter(e=>(e.full_name+' '+e.employee_code+' '+e.job_title).toLowerCase().includes(search.value.toLowerCase())).map(employeeCard).join('');wireEmployeeCards()});wireEmployeeCards()}
-function wireEmployeeCards(){document.querySelectorAll('[data-id]').forEach(b=>b.addEventListener('click',()=>showEmployee(b.dataset.id)));document.querySelectorAll('[data-edit-employee]').forEach(b=>b.addEventListener('click',()=>editEmployee(b.dataset.editEmployee)))}
-function getPosition(){return new Promise((resolve,reject)=>{if(!navigator.geolocation)return reject(new Error('This device/browser does not support GPS.'));navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lng:p.coords.longitude}),e=>reject(new Error(e.code===1?'Location permission was denied. Allow location access to record attendance.':'Could not get your location. Try again in an open area.')),{enableHighAccuracy:true,timeout:15000,maximumAge:0})})}
-async function punchAttendance(){const b=$('#punchButton');b.disabled=true;b.textContent='Getting location…';try{const pos=await getPosition();const todayKey=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});const open=state.attendance.find(a=>a.employee_id===state.profile.id&&!a.check_out_at&&new Date(a.check_in_at).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})===todayKey);const {error}=await db.functions.invoke('fyndads-auth-admin',{body:{action:'punch_attendance',p_action:open?'check_out':'check_in',p_lat:pos.lat,p_lng:pos.lng}});if(error)throw error;toast(open?'Checked out successfully':'Checked in successfully');await loadData();render()}catch(e){toast(e.message||'Attendance could not be saved')}finally{if($('#punchButton')){$('#punchButton').disabled=false;$('#punchButton').textContent=state.attendance.some(a=>a.employee_id===state.profile.id&&!a.check_out_at&&new Date(a.check_in_at).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})===new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}))?'Check out ↗':'Check in ↗'}}}
-function showEmployee(id){const e=state.employees.find(x=>x.id===id);if(!e)return;showModal('<div style="text-align:center;padding-top:10px"><p class="eyebrow">DIGITAL EMPLOYEE ID</p><h3>'+esc(e.full_name)+'</h3><p class="muted">'+esc(e.job_title)+' · '+esc(e.department)+'</p><div class="qr-box"><canvas id="qrCanvas"></canvas></div><div class="employee-code">'+esc(e.employee_code)+'</div><p class="fine">Scan to open this employee profile in the FYNDADS Workspace.</p><button id="downloadQr" class="btn primary">Download QR code</button></div>');const url=location.origin+location.pathname+'?employee='+encodeURIComponent(e.employee_code);QRCode.toCanvas($('#qrCanvas'),url,{width:210,margin:1,color:{dark:'#160d20',light:'#ffffff'}});$('#downloadQr').addEventListener('click',()=>{const a=document.createElement('a');a.href=$('#qrCanvas').toDataURL('image/png');a.download=e.employee_code+'-QR.png';a.click()})}
-function createEmployee(){const nums=state.employees.map(e=>Number((e.employee_code||'').replace(/\\D/g,''))).filter(Number.isFinite);const next=Math.max(0,...nums)+1;const code='FYND'+String(next).padStart(3,'0');showModal('<h3>Add team member</h3><form id="newEmployeeForm"><div class="field"><label>Employee code</label><input name="employee_code" value="'+code+'" required></div><div class="field"><label>Full name</label><input name="full_name" required></div><div class="field-grid"><div class="field"><label>Work email</label><input name="email" type="email" required></div><div class="field"><label>Job title</label><input name="job_title" required></div></div><div class="field"><label>Department</label><input name="department" value="Marketing" required></div><button class="btn primary wide">Create employee & send invite</button></form>');$('#newEmployeeForm').addEventListener('submit',async ev=>{ev.preventDefault();const f=new FormData(ev.target);const payload={employee_code:f.get('employee_code').trim().toUpperCase(),full_name:f.get('full_name').trim(),email:f.get('email').trim().toLowerCase(),job_title:f.get('job_title').trim(),department:f.get('department').trim(),is_active:true};const {data:employee,error}=await db.from('employees').insert(payload).select().single();if(error){toast(error.message);return}const {data,error:inviteError}=await db.functions.invoke('fyndads-auth-admin',{body:{action:'invite_employee',employee_id:employee.id,email:payload.email}});closeModal();await loadData();render();toast(inviteError?'Employee created. Invite failed: '+inviteError.message:(data?.message||'Employee created and invited'))})}function editEmployee(id){const e=state.employees.find(x=>x.id===id);if(!e)return;showModal('<h3>Edit employee profile</h3><form id="employeeForm"><div class="field"><label>Full name</label><input name="full_name" required value="'+esc(e.full_name)+'"></div><div class="field-grid"><div class="field"><label>Work email</label><input name="email" type="email" value="'+esc(e.email||'')+'" required></div><div class="field"><label>Job title</label><input name="job_title" value="'+esc(e.job_title)+'" required></div></div><div class="field"><label>Department</label><input name="department" value="'+esc(e.department)+'"></div><button class="btn primary wide">Save profile</button><button type="button" id="inviteEmployee" class="btn secondary wide">Send / resend sign-in invitation</button><p class="fine">The invitation is sent only to the email saved on this employee record.</p></form>');$('#employeeForm').addEventListener('submit',async ev=>{ev.preventDefault();const f=new FormData(ev.target);const nextEmail=f.get('email').trim().toLowerCase();const {error}=await db.from('employees').update({full_name:f.get('full_name'),email:nextEmail,user_id:nextEmail===(e.email||'').toLowerCase()?e.user_id:null,job_title:f.get('job_title'),department:f.get('department'),updated_at:new Date().toISOString()}).eq('id',id);if(error){toast(error.message);return}closeModal();await loadData();render();toast('Employee profile saved')});$('#inviteEmployee').addEventListener('click',async()=>{const f=new FormData($('#employeeForm'));const nextEmail=f.get('email').trim().toLowerCase();const {error:saveError}=await db.from('employees').update({email:nextEmail,user_id:nextEmail===(e.email||'').toLowerCase()?e.user_id:null}).eq('id',id);if(saveError){toast(saveError.message);return}const {data,error}=await db.functions.invoke('fyndads-auth-admin',{body:{action:'invite_employee',employee_id:id,email:f.get('email').trim().toLowerCase()}});if(error){toast(error.message);return}toast(data?.message||'Invitation sent')})}
-function taskForm(task){const editing=!!task;showModal('<h3>'+(editing?'Update task':'Create a task')+'</h3><form id="taskForm"><div class="field"><label>Task title</label><input name="title" required value="'+esc(task?.title||'')+'"></div><div class="field"><label>Description</label><textarea name="description">'+esc(task?.description||'')+'</textarea></div><div class="field-grid"><div class="field"><label>Assign to</label><select name="assigned_to">'+state.employees.map(e=>'<option value="'+e.id+'" '+(task?.assigned_to===e.id?'selected':'')+'>'+esc(e.full_name)+' · '+esc(e.employee_code)+'</option>').join('')+'</select></div><div class="field"><label>Priority</label><select name="priority">'+['low','normal','high','urgent'].map(x=>'<option '+(task?.priority===x?'selected':'')+'>'+x+'</option>').join('')+'</select></div><div class="field"><label>Status</label><select name="status">'+['todo','in_progress','review','completed'].map(x=>'<option value="'+x+'" '+((task?.status||'todo')===x?'selected':'')+'>'+taskStatus(x)+'</option>').join('')+'</select></div><div class="field"><label>Due date</label><input type="date" name="due_at" value="'+(task?.due_at?new Date(task.due_at).toISOString().slice(0,10):'')+'"></div></div><button class="btn primary wide">Save task</button></form>');$('#taskForm').addEventListener('submit',async ev=>{ev.preventDefault();const f=new FormData(ev.target);const payload={title:f.get('title'),description:f.get('description'),assigned_to:f.get('assigned_to'),priority:f.get('priority'),status:f.get('status'),due_at:f.get('due_at')?new Date(f.get('due_at')+'T23:59:00+05:30').toISOString():null,updated_at:new Date().toISOString()};const result=editing?await db.from('tasks').update(payload).eq('id',task.id):await db.from('tasks').insert({...payload,assigned_by:state.profile.id});if(result.error){toast(result.error.message);return}closeModal();await loadData();render();toast('Task saved')})}
-function updateTask(id){const t=state.tasks.find(x=>x.id===id);if(!t)return;showModal('<h3>Update your progress</h3><p class="muted">'+esc(t.title)+'</p><form id="progressForm"><div class="field"><label>Progress update</label><textarea name="message" placeholder="What have you completed? Any blockers?" required></textarea></div><div class="field"><label>Progress percentage</label><input type="number" min="0" max="100" name="progress" value="0"></div><button class="btn primary wide">Submit update</button></form>');$('#progressForm').addEventListener('submit',async ev=>{ev.preventDefault();const f=new FormData(ev.target);const msg=await db.from('task_updates').insert({task_id:id,employee_id:state.profile.id,message:f.get('message'),progress_percent:Number(f.get('progress'))});if(msg.error){toast(msg.error.message);return}closeModal();await loadData();render();toast('Progress update submitted to your manager')})}
-async function refresh(){try{await loadData();render()}catch(e){toast(e.message)}}
-db.auth.onAuthStateChange((event,session)=>{state.session=session;state.user=session?.user||null;if(event==='SIGNED_IN'||event==='TOKEN_REFRESHED')setTimeout(boot,0);if(event==='SIGNED_OUT')boot()});
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+function toggleTheme() {
+  const next = currentTheme() === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem('fw-theme', next); } catch (e) { /* private mode */ }
+  applyTheme(next);
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', e => {
+  if (!localStorage.getItem('fw-theme')) applyTheme(e.matches ? 'dark' : 'light');
+});
+applyTheme(currentTheme());
+
+/* ---------- UI primitives ---------- */
+let toastTimer;
+function toast(msg, type = '') {
+  const t = $('#toast');
+  t.textContent = msg; t.className = 'toast show ' + type;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3000);
+}
+function setAuthMessage(msg, kind = 'success') {
+  const n = $('#authMessage');
+  n.textContent = msg; n.className = 'notice ' + kind; n.classList.toggle('hidden', !msg);
+}
+function showModal(html, { wide = false } = {}) {
+  $('#modalContent').innerHTML = html;
+  $('.modal-card').classList.toggle('wide', wide);
+  $('#modal').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  setTimeout(() => $('#modalContent [autofocus]')?.focus(), 30);
+}
+function closeModal() {
+  $('#modal').classList.add('hidden');
+  $('#modalContent').innerHTML = '';
+  document.body.style.overflow = '';
+}
+const busy = (btn, label) => { if (!btn) return () => {}; const old = btn.innerHTML; btn.disabled = true; btn.textContent = label; return () => { btn.disabled = false; btn.innerHTML = old; }; };
+
+/* ---------- Auth ---------- */
+$('#loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const email = $('#loginEmail').value.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setAuthMessage('Please enter a valid work email address.', 'error'); $('#loginEmail').focus(); return; }
+  const done = busy($('#loginSubmit'), 'Sending your secure link…');
+  setAuthMessage('');
+  const { error } = await db.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname + location.search, shouldCreateUser: true } });
+  done();
+  if (error) setAuthMessage(error.message, 'error');
+  else setAuthMessage(`Check your inbox at ${email}. Your secure sign-in link is on its way — open it on this device.`);
+});
+
+async function activateAdmin() {
+  if (!state.session) { setAuthMessage('Sign in first using your administrator email.', 'error'); return; }
+  const { data, error } = await db.functions.invoke('fyndads-auth-admin', { body: { action: 'claim_admin' } });
+  if (error) { toast(error.message, 'error'); return; }
+  await db.auth.refreshSession();
+  toast(data?.message || 'Admin access enabled');
+  state.bootedFor = null;
+  await boot();
+}
+$('#claimAdmin').addEventListener('click', activateAdmin);
+$('#activateAdmin').addEventListener('click', activateAdmin);
+
+async function signOut() {
+  closeModal();
+  await db.auth.signOut();
+  Object.assign(state, { session: null, user: null, profile: null, isAdmin: false, bootedFor: null, employees: [], tasks: [], attendance: [], updates: [] });
+  showAuth();
+}
+$('#signOut').addEventListener('click', signOut);
+
+function showAuth() {
+  stopTimer();
+  $('#appView').classList.add('hidden');
+  $('#authView').classList.remove('hidden');
+  $('#activateAdmin').classList.add('hidden');
+}
+
+/* ---------- Data ---------- */
+async function loadData() {
+  const lim = state.isAdmin ? 300 : 90;
+  const [emps, tasks, att, updates] = await Promise.all([
+    db.from('employees').select('*').eq('is_active', true).order('employee_code'),
+    db.from('tasks').select('*').order('created_at', { ascending: false }),
+    // Row-level security returns only the signed-in employee's own records (admins see everyone).
+    db.from('attendance').select('*').order('check_in_at', { ascending: false }).limit(lim),
+    db.from('task_updates').select('*').order('created_at', { ascending: false }).limit(state.isAdmin ? 120 : 60),
+  ]);
+  for (const r of [emps, tasks, att, updates]) if (r.error) throw r.error;
+  state.employees = emps.data || [];
+  state.tasks = tasks.data || [];
+  state.attendance = att.data || [];
+  state.updates = updates.data || [];
+  state.profile = state.employees.find(x => x.user_id === state.user.id)
+    || state.employees.find(x => (x.email || '').toLowerCase() === (state.user.email || '').toLowerCase());
+  state.loadedAt = new Date();
+  if (!state.profile) throw new Error('Your email is not linked to an active FYNDADS employee profile yet. Ask the administrator to add your work email.');
+}
+
+let booting = null;
+function boot() { return booting || (booting = doBoot().finally(() => { booting = null; })); }
+async function doBoot() {
+  const { data: { session } } = await db.auth.getSession();
+  state.session = session; state.user = session?.user || null;
+  if (!session) { showAuth(); return; }
+  state.isAdmin = state.user.app_metadata?.role === 'admin';
+  const isAdminEmail = (state.user.email || '').toLowerCase() === ADMIN_EMAIL;
+  $('#authView').classList.add('hidden');
+  $('#appView').classList.remove('hidden');
+  $('#claimAdmin').classList.add('hidden');
+  const syncAdminUI = () => {
+    $('#activateAdmin').classList.toggle('hidden', !isAdminEmail || state.isAdmin);
+    $$('.admin-only').forEach(x => x.classList.toggle('hidden', !state.isAdmin));
+  };
+  syncAdminUI();
+  if (state.bootedFor !== state.user.id) $('#pageContent').innerHTML = loadingState();
+  try {
+    await loadData();
+    state.bootedFor = state.user.id;
+    syncAdminUI();
+    $('#userName').textContent = state.profile.full_name;
+    $('#userRole').textContent = state.isAdmin ? 'Administrator' : state.profile.job_title;
+    $('#userInitials').outerHTML = avatar(state.profile.full_name).replace('<span class="avatar', '<span id="userInitials" class="avatar');
+    go(state.page);
+    const qrEmployee = new URLSearchParams(location.search).get('employee');
+    if (qrEmployee) {
+      const match = state.employees.find(e => e.employee_code === qrEmployee);
+      if (match) showEmployee(match.id);
+      history.replaceState(null, '', location.pathname);
+    }
+  } catch (e) {
+    $('#userName').textContent = state.user.email || 'Signed in';
+    $('#userRole').textContent = state.isAdmin ? 'Administrator' : 'Setup needed';
+    $('#pageContent').innerHTML = `<section class="card card-pad">${emptyState('shield', 'Account setup needed', e.message)}
+      <div class="modal-actions" style="justify-content:center">${isAdminEmail && !state.isAdmin ? `<button class="btn btn-primary" data-action="activate-admin">${icon('shield')}Activate admin access</button>` : ''}<button class="btn btn-ghost" data-action="refresh">Try again</button><button class="btn btn-ghost" data-action="signout">${icon('logout')}Sign out</button></div></section>`;
+  }
+}
+
+async function refresh({ quiet = false } = {}) {
+  try {
+    await loadData();
+    const typing = document.activeElement?.matches?.('input, textarea, select');
+    if (!(quiet && (typing || !$('#modal').classList.contains('hidden')))) render();
+    updateChrome();
+    if (!quiet) toast('Workspace updated');
+  } catch (e) { if (!quiet) toast(e.message, 'error'); }
+}
+
+function loadingState() {
+  return `<div class="stats">${'<div class="card stat"><div class="stat-top"><span>Loading…</span></div><div class="stat-value muted">—</div></div>'.repeat(4)}</div>`;
+}
+
+/* ---------- Navigation ---------- */
+function go(page) {
+  if (!PAGES[page] || (page === 'reports' && !state.isAdmin)) page = 'overview';
+  state.page = page;
+  $$('[data-nav]').forEach(b => b.classList.toggle('active', b.dataset.nav === page && !b.classList.contains('brand')));
+  $('#pageTitle').textContent = PAGES[page].title;
+  $('#pageSub').textContent = state.isAdmin ? PAGES[page].sub + ' · Admin' : PAGES[page].sub;
+  document.title = PAGES[page].title + ' · FYNDADS Workspace';
+  render();
+  window.scrollTo({ top: 0 });
+}
+
+function render() {
+  if (!state.profile) return;
+  const views = { overview, attendance: attendancePage, tasks: tasksPage, team: teamPage, reports: reportsPage };
+  $('#pageContent').innerHTML = views[state.page]();
+  updateChrome();
+  startTimer();
+}
+
+function updateChrome() {
+  const open = myTasks().filter(t => t.status !== 'completed' && (state.isAdmin ? true : t.assigned_to === state.profile?.id)).length;
+  $('#navTaskCount').textContent = open || '';
+  if (state.loadedAt) $('#syncTime').textContent = 'Updated ' + fmtTime(state.loadedAt);
+}
+
+function stopTimer() { clearInterval(state.timer); state.timer = null; }
+function startTimer() {
+  stopTimer();
+  if (!$('[data-live]')) return;
+  state.timer = setInterval(() => {
+    $$('[data-live="worked"]').forEach(el => { el.textContent = duration(workedMs(todayRecords(state.profile.id))); });
+  }, 30000);
+}
+
+/* ---------- Shared pieces ---------- */
+function stat(label, value, foot, ic, tone = '', small = false) {
+  return `<div class="card stat"><div class="stat-top"><span>${label}</span><span class="stat-icon ${tone}">${icon(ic)}</span></div><div class="stat-value ${small ? 'sm' : ''}">${value}</div><div class="stat-foot">${foot}</div></div>`;
+}
+
+function updatesCard(limit = 6) {
+  const items = state.updates.slice(0, limit);
+  const title = state.isAdmin ? 'Latest progress updates' : 'Your recent updates';
+  return `<section class="card"><div class="card-head"><h3>${title}</h3><span class="muted">${state.isAdmin ? 'Team activity' : 'Shared with your manager'}</span></div><div class="card-body">${
+    items.length ? items.map(u => {
+      const e = emp(u.employee_id), t = state.tasks.find(x => x.id === u.task_id);
+      return `<div class="row ${t ? 'clickable' : ''}" ${t ? `data-action="task" data-id="${t.id}"` : ''}>${avatar(e?.full_name)}<div class="row-main"><strong>${esc(e?.full_name || 'Team member')} · ${esc(t?.title || 'Task')}</strong><small>${esc(u.message)} · ${ago(u.created_at)}</small></div><span class="badge accent">${u.progress_percent ?? 0}%</span></div>`;
+    }).join('') : emptyState('activity', 'No updates yet', 'Progress updates on tasks will appear here.')
+  }</div></section>`;
+}
+
+function taskRow(t) {
+  const who = emp(t.assigned_to);
+  const meta = [state.isAdmin ? esc(who?.full_name || 'Unassigned') : '', t.due_at ? (isOverdue(t) ? 'Overdue · ' : 'Due ') + fmtDay(t.due_at) : '', esc(t.priority) + ' priority'].filter(Boolean).join(' · ');
+  return `<div class="row clickable" data-action="task" data-id="${t.id}">${state.isAdmin ? avatar(who?.full_name) : `<span class="stat-icon ${isOverdue(t) ? 'amber' : ''}">${icon('tasks')}</span>`}<div class="row-main"><strong>${esc(t.title)}</strong><small>${meta}</small></div>${statusBadge(t.status)}</div>`;
+}
+
+function punchButton(open, extra = '') {
+  return `<button class="btn ${open ? 'btn-ghost' : 'btn-primary'} ${extra}" data-action="punch">${icon('attendance')}${open ? 'Check out' : 'Check in'}</button>`;
+}
+
+/* ---------- Overview ---------- */
+function overview() {
+  const mine = myTasks();
+  const open = mine.filter(t => t.status !== 'completed');
+  const done = mine.length - open.length;
+  const late = open.filter(t => isOverdue(t));
+  const shift = openShift();
+  const mineToday = todayRecords(state.profile.id);
+  const presentIds = new Set(todayRecords().map(a => a.employee_id));
+  const pct = mine.length ? Math.round(done / mine.length * 100) : 0;
+  const top = sortTasks(open).slice(0, 5);
+
+  const stats = state.isAdmin
+    ? stat('Team members', state.employees.length, 'Active profiles', 'team')
+      + stat('Open tasks', open.length, 'Across the team', 'tasks', 'blue')
+      + stat('Overdue', late.length, late.length ? 'Need attention' : 'All on track', 'flag', late.length ? 'amber' : 'green')
+      + stat('Present today', `${presentIds.size}<span class="muted" style="font-size:.6em;font-weight:600"> / ${state.employees.length}</span>`, 'Checked in · India time', 'attendance', 'green')
+    : stat('Open tasks', open.length, 'Assigned to you', 'tasks', 'blue')
+      + stat('Overdue', late.length, late.length ? 'Need attention' : 'All on track', 'flag', late.length ? 'amber' : 'green')
+      + stat('Completed', done, `${pct}% of your tasks`, 'check', 'green')
+      + stat('Today', shift ? 'Checked in' : mineToday.length ? 'Day complete' : 'Not started', mineToday.length ? duration(workedMs(mineToday)) + ' worked' : 'India time', 'attendance', '', true);
+
+  const presence = state.isAdmin ? `<div class="row"><div class="row-main"><strong>Team presence</strong><small>${presentIds.size} of ${state.employees.length} checked in today</small></div><div style="display:flex">${state.employees.filter(e => presentIds.has(e.id)).slice(0, 5).map(e => avatar(e.full_name).replace('class="avatar', 'style="margin-left:-6px;box-shadow:0 0 0 2px var(--surface)" class="avatar')).join('')}</div></div>` : '';
+
+  return `
+  <div class="greeting"><div><h2>${greeting()}, ${esc(firstName(state.profile.full_name))}</h2><p>${state.isAdmin ? 'Here’s how the team is doing today.' : 'Here’s what’s on your plate today.'}</p></div><span class="date-pill">${icon('calendar')}${fmtLong(new Date())}</span></div>
+  <div class="stats">${stats}</div>
+  <div class="grid-2">
+    <section class="card"><div class="card-head"><h3>${state.isAdmin ? 'Priority tasks' : 'My priorities'}</h3><button class="btn btn-ghost btn-sm" data-nav="tasks">View all ${icon('arrow')}</button></div>
+      <div class="card-body">${top.length ? top.map(taskRow).join('') : emptyState('check', 'Nothing open right now', state.isAdmin ? 'Create a task to get the team moving.' : 'New tasks from your manager will show up here.')}</div></section>
+    <div class="stack">
+      <section class="card card-pad">
+        <div class="today-row"><div><p class="muted" style="font-size:12.5px;font-weight:500">${shift ? 'Checked in at ' + fmtTime(shift.check_in_at) : mineToday.length ? 'Checked out for today' : 'Not checked in yet'}</p><div class="today-time" data-live="worked">${duration(workedMs(mineToday))}</div><p class="muted" style="font-size:12.5px">worked today</p></div>${punchButton(shift)}</div>
+        <div class="mini-stats"><div><small>Tasks done</small><b>${done} / ${mine.length}</b></div><div><small>Completion</small><b>${pct}%</b></div></div>
+        <div class="progress" style="margin-top:12px"><span style="width:${pct}%"></span></div>
+        ${presence ? `<div style="margin-top:8px">${presence}</div>` : ''}
+      </section>
+    </div>
+  </div>
+  <div style="margin-top:14px">${updatesCard()}</div>`;
+}
+
+/* ---------- Attendance ---------- */
+function attendancePage() {
+  const shift = openShift();
+  const mineToday = todayRecords(state.profile.id);
+  const mine = state.attendance.filter(a => a.employee_id === state.profile.id);
+  const weekAgo = Date.now() - 7 * 864e5, monthAgo = Date.now() - 30 * 864e5;
+  const week = workedMs(mine.filter(a => new Date(a.check_in_at) >= weekAgo));
+  const days = new Set(mine.filter(a => new Date(a.check_in_at) >= monthAgo).map(a => dayKey(a.check_in_at))).size;
+  const filter = state.isAdmin ? `<select class="select" data-model="attEmployee" style="width:auto;height:34px"><option value="all">All team members</option>${state.employees.map(e => `<option value="${e.id}" ${state.attEmployee === e.id ? 'selected' : ''}>${esc(e.full_name)}</option>`).join('')}</select>` : '';
+  return `
+  <div class="page-head"><div><h2>Attendance</h2><p>Record your workday. Location is asked only when you check in or out.</p></div><span class="date-pill">${icon('calendar')}${fmtLong(new Date())}</span></div>
+  <section class="card punch ${shift ? 'on' : ''}">
+    <div>
+      <span class="punch-status"><span class="live-dot"></span>${shift ? 'Checked in · working' : mineToday.length ? 'Checked out for today' : 'Not checked in'}</span>
+      <div class="punch-clock" data-live="worked">${duration(workedMs(mineToday))}</div>
+      <p>${shift ? 'Started at ' + fmtTime(shift.check_in_at) + ' · keeps counting until you check out' : mineToday.length ? 'Total worked today' : 'Ready when you are'}</p>
+    </div>
+    <div>${punchButton(shift)}<div class="punch-note">${icon('pin')}GPS is used only at punch time</div></div>
+  </section>
+  <div class="stats three" style="margin-top:14px">
+    ${stat('Today', duration(workedMs(mineToday)), mineToday.length ? mineToday.length + (mineToday.length > 1 ? ' sessions' : ' session') : 'No sessions yet', 'attendance', 'green', true)}
+    ${stat('Last 7 days', duration(week), 'Hours worked', 'calendar', 'blue', true)}
+    ${stat('Days present', days, 'In the last 30 days', 'check', '', true)}
+  </div>
+  <div class="section-title"><h3>${state.isAdmin ? 'Team attendance' : 'Your attendance history'}</h3>${filter}</div>
+  <section class="card table-wrap" id="attArea">${attendanceTable()}</section>`;
+}
+
+function attendanceTable() {
+  const rows = state.attendance.filter(a => !state.isAdmin || state.attEmployee === 'all' || a.employee_id === state.attEmployee).slice(0, 40);
+  if (!rows.length) return emptyState('attendance', 'No attendance yet', 'Your check-ins will be listed here.');
+  const status = a => a.check_out_at ? '<span class="badge green">Complete</span>' : dayKey(a.check_in_at) === today() ? '<span class="badge s-in_progress"><span class="dot"></span>Working</span>' : '<span class="badge amber">No check-out</span>';
+  const hours = a => a.check_out_at ? duration(new Date(a.check_out_at) - new Date(a.check_in_at)) : '—';
+  const list = `<div class="att-list card-body">${rows.map(a => `<div class="row">${state.isAdmin ? avatar(emp(a.employee_id)?.full_name) : ''}<div class="row-main"><strong>${fmtDay(a.check_in_at)}${state.isAdmin ? ' · ' + esc(emp(a.employee_id)?.full_name || 'Employee') : ''}</strong><small>${fmtTime(a.check_in_at)} – ${a.check_out_at ? fmtTime(a.check_out_at) : '…'} · ${hours(a)}</small></div>${status(a)}</div>`).join('')}</div>`;
+  return list + `<table class="data-table"><thead><tr><th>Date</th>${state.isAdmin ? '<th>Employee</th>' : ''}<th>Check in</th><th>Check out</th><th>Hours</th><th>Status</th></tr></thead><tbody>${
+    rows.map(a => `<tr><td>${fmtDay(a.check_in_at)}</td>${state.isAdmin ? `<td><span class="person">${avatar(emp(a.employee_id)?.full_name)}${esc(emp(a.employee_id)?.full_name || 'Employee')}</span></td>` : ''}<td>${fmtTime(a.check_in_at)}</td><td>${a.check_out_at ? fmtTime(a.check_out_at) : '—'}</td><td>${hours(a)}</td><td>${status(a)}</td></tr>`).join('')
+  }</tbody></table>`;
+}
+
+function getPosition() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error('This device or browser does not support GPS.'));
+    navigator.geolocation.getCurrentPosition(
+      p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      e => reject(new Error(e.code === 1 ? 'Location permission was denied. Allow location access to record attendance.' : 'Could not get your location. Try again in an open area.')),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  });
+}
+
+async function punchAttendance(btn) {
+  const shift = openShift();
+  const done = busy(btn, 'Getting location…');
+  try {
+    const pos = await getPosition();
+    btn.textContent = 'Saving…';
+    const { error } = await db.functions.invoke('fyndads-auth-admin', { body: { action: 'punch_attendance', p_action: shift ? 'check_out' : 'check_in', p_lat: pos.lat, p_lng: pos.lng } });
+    if (error) throw error;
+    toast(shift ? 'Checked out — see you tomorrow' : 'Checked in — have a great day');
+    await loadData();
+    render();
+  } catch (e) {
+    done();
+    toast(e.message || 'Attendance could not be saved', 'error');
+  }
+}
+
+/* ---------- Tasks ---------- */
+function visibleTasks(ignoreStatus = false) {
+  let list = myTasks();
+  if (state.isAdmin && state.taskAssignee !== 'all') list = list.filter(t => t.assigned_to === state.taskAssignee);
+  return sortTasks(filterTasks(list, { status: ignoreStatus ? 'all' : state.taskStatus, q: state.taskQuery, employees: state.employees }));
+}
+
+function tasksPage() {
+  const board = state.taskView === 'board';
+  const assignee = state.isAdmin ? `<select class="select" data-model="taskAssignee"><option value="all">Everyone</option>${state.employees.map(e => `<option value="${e.id}" ${state.taskAssignee === e.id ? 'selected' : ''}>${esc(e.full_name)}</option>`).join('')}</select>` : '';
+  return `
+  <div class="page-head"><div><h2>Tasks</h2><p>${state.isAdmin ? 'Plan, assign and track the team’s work.' : 'Everything assigned to you, in one place.'}</p></div>
+    <div class="actions"><div class="segmented" role="tablist" aria-label="View"><button class="${board ? 'on' : ''}" data-action="task-view" data-view="board" aria-pressed="${board}">${icon('board')}Board</button><button class="${board ? '' : 'on'}" data-action="task-view" data-view="list" aria-pressed="${!board}">${icon('list')}List</button></div>
+    ${state.isAdmin ? `<button class="btn btn-primary" data-action="new-task">${icon('plus')}New task</button>` : ''}</div></div>
+  <div class="toolbar">
+    <div class="input-icon">${icon('search')}<input class="input" type="search" placeholder="Search tasks${state.isAdmin ? ' or people' : ''}…" value="${esc(state.taskQuery)}" data-model="taskQuery" aria-label="Search tasks"></div>
+    ${assignee}
+    <div class="chips" id="taskChips">${board ? '' : statusChips()}</div>
+  </div>
+  <div id="taskArea">${taskArea()}</div>`;
+}
+
+function statusChips() {
+  const counts = countBy(visibleTasks(true));
+  const all = Object.values(counts).reduce((a, b) => a + b, 0);
+  return [['all', 'All', all], ...STATUSES.map(s => [s, STATUS_LABEL[s], counts[s]])]
+    .map(([k, label, n]) => `<button class="chip ${state.taskStatus === k ? 'on' : ''}" data-action="task-status" data-status="${k}">${label} <b>${n}</b></button>`).join('');
+}
+
+function taskArea() {
+  if (!myTasks().length) return `<section class="card">${emptyState('tasks', state.isAdmin ? 'No tasks yet' : 'No tasks assigned yet', state.isAdmin ? 'Use “New task” to assign work to your team.' : 'When your manager assigns work, it will appear here.')}</section>`;
+  if (state.taskView === 'board') {
+    const list = visibleTasks(true);
+    return `<div class="board">${STATUSES.map(s => {
+      const col = list.filter(t => t.status === s);
+      return `<section class="column" data-status="${s}"><div class="column-head"><span class="dot"></span>${STATUS_LABEL[s]}<span class="count">${col.length}</span></div>${col.length ? col.map(taskCard).join('') : `<div class="column-empty">${state.taskQuery ? 'No matches' : 'Nothing here'}</div>`}</section>`;
+    }).join('')}</div>`;
+  }
+  const list = visibleTasks();
+  if (!list.length) return `<section class="card">${emptyState('search', 'No matching tasks', 'Try another search or status.')}</section>`;
+  return `<div class="task-stack">${list.map(t => taskCard(t, true)).join('')}</div><section class="card table-wrap task-list-table"><table class="task-table"><thead><tr><th>Task</th><th>Status</th><th>Priority</th><th>Due</th>${state.isAdmin ? '<th>Assignee</th>' : ''}<th>Progress</th></tr></thead><tbody>${list.map(t => {
+    const who = emp(t.assigned_to), p = latestProgress(t.id);
+    return `<tr data-action="task" data-id="${t.id}"><td><div class="t-title">${esc(t.title)}</div><div class="t-desc">${esc(t.description || 'No description')}</div></td><td>${statusBadge(t.status)}</td><td>${prio(t.priority)}</td><td>${due(t) || '<span class="muted">—</span>'}</td>${state.isAdmin ? `<td><span class="person">${avatar(who?.full_name)}${esc(who?.full_name || '—')}</span></td>` : ''}<td style="min-width:110px">${p != null ? `<div class="progress" title="${p}%"><span style="width:${p}%"></span></div>` : '<span class="muted">—</span>'}</td></tr>`;
+  }).join('')}</tbody></table></section>`;
+}
+
+function taskCard(t, withStatus = false) {
+  const who = emp(t.assigned_to), p = latestProgress(t.id);
+  return `<button class="task" data-action="task" data-id="${t.id}"><h4>${esc(t.title)}</h4>${t.description ? `<p>${esc(t.description)}</p>` : ''}
+    ${p != null && t.status !== 'completed' ? `<div class="progress" style="margin-top:10px;height:6px"><span style="width:${p}%"></span></div>` : ''}
+    <div class="task-foot">${withStatus ? statusBadge(t.status) : ''}${prio(t.priority)}${due(t)}${state.isAdmin ? `<span class="who" title="${esc(who?.full_name || '')}">${avatar(who?.full_name)}</span>` : ''}</div></button>`;
+}
+
+function showTask(id) {
+  const t = state.tasks.find(x => x.id === id);
+  if (!t) return;
+  const who = emp(t.assigned_to), by = emp(t.assigned_by);
+  const history = state.updates.filter(u => u.task_id === id);
+  const p = latestProgress(id);
+  const mine = t.assigned_to === state.profile.id;
+  showModal(`
+    <h3 class="modal-title" id="modalTitle">${esc(t.title)}</h3>
+    <div class="task-foot" style="margin-top:10px">${statusBadge(t.status)}${prio(t.priority)}${due(t)}</div>
+    <div class="detail-meta">
+      <div><small>Assigned to</small><span class="person">${avatar(who?.full_name)}${esc(who?.full_name || '—')}</span></div>
+      <div><small>Assigned by</small>${esc(by?.full_name || 'Admin')}</div>
+      <div><small>Due date</small>${t.due_at ? fmtDate(t.due_at) : 'No due date'}</div>
+      <div><small>Latest progress</small>${p != null ? `<div style="display:flex;align-items:center;gap:8px"><div class="progress" style="flex:1"><span style="width:${p}%"></span></div><b>${p}%</b></div>` : 'No updates yet'}</div>
+    </div>
+    <p class="label">Description</p><p class="detail-desc">${esc(t.description || 'No description')}</p>
+    ${state.isAdmin ? `<p class="label" style="margin-top:18px">Move to</p><div class="segmented" style="flex-wrap:wrap">${STATUSES.map(s => `<button class="${t.status === s ? 'on' : ''}" data-action="set-status" data-id="${t.id}" data-status="${s}">${STATUS_LABEL[s]}</button>`).join('')}</div>` : ''}
+    <p class="label" style="margin-top:18px">Updates</p>
+    <div class="timeline">${history.length ? history.map(u => `<div class="row">${avatar(emp(u.employee_id)?.full_name)}<div class="row-main"><strong>${esc(emp(u.employee_id)?.full_name || 'Team member')}</strong><small style="white-space:normal">${esc(u.message)}</small><small>${ago(u.created_at)}</small></div><span class="badge accent">${u.progress_percent ?? 0}%</span></div>`).join('') : '<p class="muted" style="font-size:13px">No progress updates yet.</p>'}</div>
+    <div class="modal-actions" style="margin-top:18px">
+      ${state.isAdmin ? `<button class="btn btn-ghost" data-action="edit-task" data-id="${t.id}">${icon('edit')}Edit task</button>` : ''}
+      ${mine ? `<button class="btn btn-primary" data-action="update-task" data-id="${t.id}">${icon('activity')}Post progress update</button>` : ''}
+    </div>`, { wide: true });
+}
+
+async function setTaskStatus(id, status, btn) {
+  const done = busy(btn, '…');
+  const { error } = await db.from('tasks').update({ status, updated_at: new Date().toISOString() }).eq('id', id);
+  if (error) { done(); toast(error.message, 'error'); return; }
+  await loadData(); render(); showTask(id);
+  toast('Moved to ' + STATUS_LABEL[status]);
+}
+
+function taskForm(task) {
+  const editing = !!task;
+  showModal(`<h3 class="modal-title" id="modalTitle">${editing ? 'Edit task' : 'New task'}</h3><p class="modal-sub">${editing ? 'Changes are visible to the assignee right away.' : 'Assign work to a team member.'}</p>
+  <form id="taskForm">
+    <div class="field"><label class="label" for="tTitle">Title</label><input class="input" id="tTitle" name="title" required maxlength="160" value="${esc(task?.title || '')}" placeholder="e.g. Edit the client reel" autofocus></div>
+    <div class="field"><label class="label" for="tDesc">Description</label><textarea class="textarea" id="tDesc" name="description" placeholder="What needs to be done? Add links or notes.">${esc(task?.description || '')}</textarea></div>
+    <div class="field-row">
+      <div class="field"><label class="label" for="tWho">Assign to</label><select class="select" id="tWho" name="assigned_to" required>${state.employees.map(e => `<option value="${e.id}" ${task?.assigned_to === e.id ? 'selected' : ''}>${esc(e.full_name)} · ${esc(e.employee_code)}</option>`).join('')}</select></div>
+      <div class="field"><label class="label" for="tDue">Due date</label><input class="input" id="tDue" type="date" name="due_at" value="${task?.due_at ? dayKey(task.due_at) : ''}"></div>
+      <div class="field"><label class="label" for="tPrio">Priority</label><select class="select" id="tPrio" name="priority">${['low', 'normal', 'high', 'urgent'].map(x => `<option value="${x}" ${(task?.priority || 'normal') === x ? 'selected' : ''}>${x[0].toUpperCase() + x.slice(1)}</option>`).join('')}</select></div>
+      <div class="field"><label class="label" for="tStatus">Status</label><select class="select" id="tStatus" name="status">${STATUSES.map(x => `<option value="${x}" ${(task?.status || 'todo') === x ? 'selected' : ''}>${STATUS_LABEL[x]}</option>`).join('')}</select></div>
+    </div>
+    <div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="close">Cancel</button><button class="btn btn-primary" type="submit">${editing ? 'Save changes' : 'Create task'}</button></div>
+  </form>`);
+  $('#taskForm').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    const payload = {
+      title: f.get('title').trim(), description: f.get('description').trim(), assigned_to: f.get('assigned_to'),
+      priority: f.get('priority'), status: f.get('status'),
+      due_at: f.get('due_at') ? new Date(f.get('due_at') + 'T23:59:00+05:30').toISOString() : null,
+      updated_at: new Date().toISOString(),
+    };
+    if (!payload.title) { toast('Please add a task title', 'error'); return; }
+    const done = busy(ev.submitter, 'Saving…');
+    const result = editing ? await db.from('tasks').update(payload).eq('id', task.id) : await db.from('tasks').insert({ ...payload, assigned_by: state.profile.id });
+    if (result.error) { done(); toast(result.error.message, 'error'); return; }
+    closeModal(); await loadData(); render();
+    toast(editing ? 'Task updated' : 'Task created');
+  });
+}
+
+function updateTask(id) {
+  const t = state.tasks.find(x => x.id === id);
+  if (!t) return;
+  const start = latestProgress(id) ?? (t.status === 'completed' ? 100 : 0);
+  showModal(`<h3 class="modal-title" id="modalTitle">Post a progress update</h3><p class="modal-sub">${esc(t.title)}</p>
+  <form id="progressForm">
+    <div class="field"><label class="label" for="pMsg">What did you get done?</label><textarea class="textarea" id="pMsg" name="message" required placeholder="Finished the first cut. Waiting for client feedback on the music." autofocus></textarea></div>
+    <div class="field"><label class="label" for="pPct">Progress · <span id="pctOut">${start}%</span></label><input class="range" id="pPct" type="range" min="0" max="100" step="5" name="progress" value="${start}"></div>
+    <div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="close">Cancel</button><button class="btn btn-primary" type="submit">Send update</button></div>
+  </form>`);
+  $('#pPct').addEventListener('input', e => { $('#pctOut').textContent = e.target.value + '%'; });
+  $('#progressForm').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    const message = f.get('message').trim();
+    if (!message) { toast('Please write a short update', 'error'); return; }
+    const done = busy(ev.submitter, 'Sending…');
+    const { error } = await db.from('task_updates').insert({ task_id: id, employee_id: state.profile.id, message, progress_percent: Number(f.get('progress')) });
+    if (error) { done(); toast(error.message, 'error'); return; }
+    closeModal(); await loadData(); render();
+    toast('Update sent to your manager');
+  });
+}
+
+/* ---------- Team ---------- */
+function teamPage() {
+  return `
+  <div class="page-head"><div><h2>Team &amp; ID cards</h2><p>Meet the people behind the work. Open a profile to see its QR employee ID.</p></div>
+    ${state.isAdmin ? `<div class="actions"><button class="btn btn-primary" data-action="new-employee">${icon('plus')}Add employee</button></div>` : ''}</div>
+  <div class="toolbar"><div class="input-icon">${icon('search')}<input class="input" type="search" placeholder="Search by name, code or role…" value="${esc(state.teamQuery)}" data-model="teamQuery" aria-label="Search team"></div><span class="muted" id="teamCount"></span></div>
+  <div id="peopleArea">${peopleArea()}</div>`;
+}
+
+function peopleArea() {
+  const q = state.teamQuery.trim().toLowerCase();
+  const list = state.employees.filter(e => [e.full_name, e.employee_code, e.job_title, e.department].join(' ').toLowerCase().includes(q));
+  setTimeout(() => { const c = $('#teamCount'); if (c) c.textContent = `${list.length} ${list.length === 1 ? 'person' : 'people'}`; });
+  if (!list.length) return `<section class="card">${emptyState('search', 'No one found', 'Try a different name or code.')}</section>`;
+  const present = new Set(todayRecords().map(a => a.employee_id));
+  return `<div class="people">${list.map(e => `
+    <article class="card person-card" role="button" tabindex="0" data-action="person" data-id="${e.id}" aria-label="Open ${esc(e.full_name)}'s ID card">
+      <div class="person-top">${avatar(e.full_name, 'lg')}<div><strong>${esc(e.full_name)}${e.id === state.profile.id ? ' <span class="badge accent" style="height:19px;font-size:10.5px">You</span>' : ''}</strong><small>${esc(e.job_title)} · ${esc(e.department)}</small></div></div>
+      <div class="person-foot"><span class="code">${esc(e.employee_code)}</span>
+        <div class="person-actions">${state.isAdmin && present.has(e.id) ? '<span class="badge green">In today</span>' : ''}${state.isAdmin ? `<button class="btn btn-ghost btn-sm" data-action="edit-employee" data-id="${e.id}" aria-label="Edit ${esc(e.full_name)}">${icon('edit')}Edit</button>` : `<span class="badge outline">${icon('qr')}ID card</span>`}</div></div>
+    </article>`).join('')}</div>`;
+}
+
+function showEmployee(id) {
+  const e = emp(id);
+  if (!e) return;
+  const canSeeEmail = state.isAdmin || e.id === state.profile.id;
+  showModal(`
+    <div class="badge-card">
+      <div class="badge-band"><span class="brand"><img src="./fyndads-mark.svg" alt="">FYNDADS</span><span class="tag">Employee ID</span></div>
+      <div class="badge-body">
+        ${avatar(e.full_name, 'xl')}
+        <h3 id="modalTitle">${esc(e.full_name)}</h3>
+        <p class="muted">${esc(e.job_title)} · ${esc(e.department)}</p>
+        <div class="qr-box"><canvas id="qrCanvas" width="328" height="328"></canvas></div>
+        <div class="code" style="font-size:14px">${esc(e.employee_code)}</div>
+        ${canSeeEmail && e.email ? `<p class="muted" style="font-size:12.5px;margin-top:6px">${esc(e.email)}</p>` : ''}
+      </div>
+    </div>
+    <div class="badge-actions" style="width:min(340px,100%);margin:14px auto 0">
+      <button class="btn btn-primary" data-action="download-qr" data-code="${esc(e.employee_code)}">${icon('download')}Download QR</button>
+      ${state.isAdmin ? `<button class="btn btn-ghost" data-action="edit-employee" data-id="${e.id}">${icon('edit')}Edit profile</button>` : `<button class="btn btn-ghost" data-action="close">Close</button>`}
+    </div>
+    <p class="modal-note" style="text-align:center">Scan to open this profile in the FYNDADS Workspace.</p>`);
+  const url = location.origin + location.pathname + '?employee=' + encodeURIComponent(e.employee_code);
+  if (window.QRCode) QRCode.toCanvas($('#qrCanvas'), url, { width: 328, margin: 1, color: { dark: '#11131f', light: '#ffffff' } });
+  else $('.qr-box').innerHTML = '<p class="muted" style="font-size:12.5px;padding:12px">QR code could not load. Check your internet connection and try again.</p>';
+}
+
+function downloadQr(code) {
+  const c = $('#qrCanvas');
+  if (!c) return;
+  const a = document.createElement('a');
+  a.href = c.toDataURL('image/png');
+  a.download = code + '-QR.png';
+  a.click();
+}
+
+async function createEmployee() {
+  // Codes are unique across active *and* inactive employees, so ask for all of them.
+  const { data: all } = await db.from('employees').select('employee_code');
+  const code = nextEmployeeCode(all || state.employees);
+  showModal(`<h3 class="modal-title" id="modalTitle">Add team member</h3><p class="modal-sub">They’ll get an email invitation to sign in.</p>
+  <form id="newEmployeeForm">
+    <div class="field-row">
+      <div class="field"><label class="label" for="eName">Full name</label><input class="input" id="eName" name="full_name" required autofocus></div>
+      <div class="field"><label class="label" for="eCode">Employee code</label><input class="input" id="eCode" name="employee_code" value="${code}" required style="font-family:ui-monospace,Menlo,monospace"></div>
+      <div class="field"><label class="label" for="eMail">Work email</label><input class="input" id="eMail" name="email" type="email" required></div>
+      <div class="field"><label class="label" for="eTitle">Job title</label><input class="input" id="eTitle" name="job_title" required placeholder="e.g. Video editor"></div>
+    </div>
+    <div class="field"><label class="label" for="eDept">Department</label><input class="input" id="eDept" name="department" value="Marketing" required></div>
+    <div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="close">Cancel</button><button class="btn btn-primary" type="submit">${icon('mail')}Create &amp; send invite</button></div>
+  </form>`);
+  $('#newEmployeeForm').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    const payload = { employee_code: f.get('employee_code').trim().toUpperCase(), full_name: f.get('full_name').trim(), email: f.get('email').trim().toLowerCase(), job_title: f.get('job_title').trim(), department: f.get('department').trim(), is_active: true };
+    const done = busy(ev.submitter, 'Creating…');
+    const { data: employee, error } = await db.from('employees').insert(payload).select().single();
+    if (error) { done(); toast(error.message.includes('duplicate') ? 'That employee code or email is already in use.' : error.message, 'error'); return; }
+    const { data, error: inviteError } = await db.functions.invoke('fyndads-auth-admin', { body: { action: 'invite_employee', employee_id: employee.id, email: payload.email } });
+    closeModal(); await loadData(); render();
+    toast(inviteError ? 'Employee created, but the invite failed: ' + inviteError.message : (data?.message || 'Employee created and invited'), inviteError ? 'error' : '');
+  });
+}
+
+function editEmployee(id) {
+  const e = emp(id);
+  if (!e) return;
+  showModal(`<h3 class="modal-title" id="modalTitle">Edit profile</h3><p class="modal-sub">${esc(e.employee_code)}</p>
+  <form id="employeeForm">
+    <div class="field"><label class="label" for="eName">Full name</label><input class="input" id="eName" name="full_name" required value="${esc(e.full_name)}"></div>
+    <div class="field-row">
+      <div class="field"><label class="label" for="eMail">Work email</label><input class="input" id="eMail" name="email" type="email" value="${esc(e.email || '')}" required></div>
+      <div class="field"><label class="label" for="eTitle">Job title</label><input class="input" id="eTitle" name="job_title" value="${esc(e.job_title)}" required></div>
+    </div>
+    <div class="field"><label class="label" for="eDept">Department</label><input class="input" id="eDept" name="department" value="${esc(e.department)}"></div>
+    <div class="modal-actions" style="justify-content:space-between"><button type="button" id="inviteEmployee" class="btn btn-soft">${icon('mail')}Send sign-in invite</button><span style="display:flex;gap:8px"><button type="button" class="btn btn-ghost" data-action="close">Cancel</button><button class="btn btn-primary" type="submit">Save profile</button></span></div>
+    <p class="modal-note">The invitation goes only to the email saved on this profile.</p>
+  </form>`);
+  const saveEmail = async () => {
+    const nextEmail = new FormData($('#employeeForm')).get('email').trim().toLowerCase();
+    // Changing the email unlinks the old sign-in account so the new address can claim this profile.
+    return { nextEmail, user_id: nextEmail === (e.email || '').toLowerCase() ? e.user_id : null };
+  };
+  $('#employeeForm').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    const { nextEmail, user_id } = await saveEmail();
+    const done = busy(ev.submitter, 'Saving…');
+    const { error } = await db.from('employees').update({ full_name: f.get('full_name').trim(), email: nextEmail, user_id, job_title: f.get('job_title').trim(), department: f.get('department').trim(), updated_at: new Date().toISOString() }).eq('id', id);
+    if (error) { done(); toast(error.message, 'error'); return; }
+    closeModal(); await loadData(); render();
+    toast('Profile saved');
+  });
+  $('#inviteEmployee').addEventListener('click', async ev => {
+    const { nextEmail, user_id } = await saveEmail();
+    const done = busy(ev.currentTarget, 'Sending…');
+    const { error: saveError } = await db.from('employees').update({ email: nextEmail, user_id }).eq('id', id);
+    if (saveError) { done(); toast(saveError.message, 'error'); return; }
+    const { data, error } = await db.functions.invoke('fyndads-auth-admin', { body: { action: 'invite_employee', employee_id: id, email: nextEmail } });
+    done();
+    if (error) { toast(error.message, 'error'); return; }
+    toast(data?.message || 'Invitation sent');
+  });
+}
+
+/* ---------- Reports ---------- */
+function reportsPage() {
+  const counts = countBy(state.tasks);
+  const total = state.tasks.length;
+  const rate = total ? Math.round(counts.completed / total * 100) : 0;
+  const todays = todayRecords();
+  const present = new Set(todays.map(a => a.employee_id));
+  const late = state.tasks.filter(t => isOverdue(t)).length;
+  const tone = { todo: 'grey', in_progress: 'blue', review: 'amber', completed: 'green' };
+  const people = state.employees.map(e => {
+    const ts = state.tasks.filter(t => t.assigned_to === e.id);
+    return { e, open: ts.filter(t => t.status !== 'completed').length, done: ts.filter(t => t.status === 'completed').length, late: ts.filter(t => isOverdue(t)).length, total: ts.length };
+  }).sort((a, b) => b.open - a.open);
+  return `
+  <div class="page-head"><div><h2>Reports</h2><p>A live snapshot of the team’s workload and attendance.</p></div><span class="date-pill">${icon('activity')}Updated ${state.loadedAt ? fmtTime(state.loadedAt) : 'now'}</span></div>
+  <div class="stats">
+    ${stat('Active employees', state.employees.length, 'In the directory', 'team')}
+    ${stat('Total tasks', total, `${late} overdue`, 'tasks', 'blue')}
+    ${stat('Completion rate', rate + '%', `${counts.completed} of ${total} completed`, 'check', 'green')}
+    ${stat('Present today', present.size, `of ${state.employees.length} team members`, 'attendance', 'amber')}
+  </div>
+  <div class="grid-2">
+    <section class="card"><div class="card-head"><h3>Task status</h3><span class="muted">${total} tasks</span></div><div class="card-body"><div class="bars">${STATUSES.map(s =>
+      `<div class="bar-row"><span>${STATUS_LABEL[s]}</span><div class="progress ${tone[s]}"><span style="width:${total ? counts[s] / total * 100 : 0}%"></span></div><b>${counts[s]}</b></div>`).join('')}</div></div></section>
+    <section class="card"><div class="card-head"><h3>Attendance today</h3><span class="muted">${present.size} / ${state.employees.length} present</span></div><div class="card-body">${state.employees.map(e => {
+      const r = todays.filter(a => a.employee_id === e.id).sort((a, b) => new Date(a.check_in_at) - new Date(b.check_in_at));
+      const open = r.find(a => !a.check_out_at);
+      const last = r[r.length - 1];
+      const badge = !r.length ? '<span class="badge">Not in</span>' : open ? `<span class="badge green">In · ${fmtTime(r[0].check_in_at)}</span>` : `<span class="badge">${fmtTime(r[0].check_in_at)}–${fmtTime(last.check_out_at)}</span>`;
+      return `<div class="row">${avatar(e.full_name)}<div class="row-main"><strong>${esc(e.full_name)}</strong><small>${esc(e.job_title)}${r.length ? ' · ' + duration(workedMs(r)) : ''}</small></div>${badge}</div>`;
+    }).join('') || emptyState('attendance', 'No team members yet')}</div></section>
+  </div>
+  <section class="card" style="margin-top:14px"><div class="card-head"><h3>Workload by person</h3><span class="muted">Open · overdue · done</span></div><div class="card-body">${people.map(({ e, open, done, late: l, total: n }) =>
+    `<div class="row">${avatar(e.full_name)}<div class="row-main"><strong>${esc(e.full_name)}</strong><div class="progress green" style="margin-top:6px;max-width:320px"><span style="width:${n ? done / n * 100 : 0}%"></span></div></div><span class="badge s-in_progress">${open} open</span>${l ? `<span class="badge red">${l} overdue</span>` : ''}<span class="badge green">${done} done</span></div>`).join('') || emptyState('team', 'No team members yet')}</div></section>
+  <div style="margin-top:14px">${updatesCard(8)}</div>`;
+}
+
+/* ---------- Account sheet ---------- */
+function showAccount() {
+  const p = state.profile;
+  const isAdminEmail = (state.user?.email || '').toLowerCase() === ADMIN_EMAIL;
+  showModal(`<div class="account">
+    ${avatar(p?.full_name || state.user?.email, 'xl')}
+    <h3 id="modalTitle">${esc(p?.full_name || 'Signed in')}</h3>
+    <p class="muted">${esc(state.isAdmin ? 'Administrator' : p?.job_title || '')}${p ? ' · ' + esc(p.employee_code) : ''}</p>
+    <p class="muted" style="font-size:12.5px">${esc(state.user?.email || '')}</p>
+    <div class="account-list">
+      <button data-action="theme">${icon(currentTheme() === 'dark' ? 'sun' : 'moon')}Appearance<span>${currentTheme() === 'dark' ? 'Dark' : 'Light'}</span></button>
+      ${p ? `<button data-action="person" data-id="${p.id}">${icon('qr')}My ID card</button>` : ''}
+      <button data-action="refresh">${icon('activity')}Refresh data<span>${state.loadedAt ? 'Updated ' + fmtTime(state.loadedAt) : ''}</span></button>
+      ${isAdminEmail && !state.isAdmin ? `<button data-action="activate-admin">${icon('shield')}Activate admin access</button>` : ''}
+      <button class="danger" data-action="signout">${icon('logout')}Sign out</button>
+    </div></div>`);
+}
+$('#userChip').addEventListener('click', showAccount);
+
+/* ---------- Events (delegated, so re-rendered content keeps working) ---------- */
+document.addEventListener('click', e => {
+  const nav = e.target.closest('[data-nav]');
+  if (nav) { e.preventDefault(); closeModal(); go(nav.dataset.nav); return; }
+  if (e.target.closest('.theme-toggle')) { toggleTheme(); return; }
+  const a = e.target.closest('[data-action]');
+  if (!a) return;
+  const { action, id } = a.dataset;
+  switch (action) {
+    case 'task': showTask(id); break;
+    case 'new-task': taskForm(); break;
+    case 'edit-task': taskForm(state.tasks.find(t => t.id === id)); break;
+    case 'update-task': updateTask(id); break;
+    case 'set-status': setTaskStatus(id, a.dataset.status, a); break;
+    case 'task-view':
+      state.taskView = a.dataset.view; localStorage.setItem('fw-task-view', state.taskView);
+      if (state.taskView === 'board') state.taskStatus = 'all';
+      render(); break;
+    case 'task-status': state.taskStatus = a.dataset.status; $('#taskArea').innerHTML = taskArea(); $('#taskChips').innerHTML = statusChips(); break;
+    case 'person': showEmployee(id); break;
+    case 'edit-employee': editEmployee(id); break;
+    case 'new-employee': createEmployee(); break;
+    case 'download-qr': downloadQr(a.dataset.code); break;
+    case 'punch': punchAttendance(a); break;
+    case 'theme': toggleTheme(); showAccount(); break;
+    case 'refresh': closeModal(); state.bootedFor ? refresh() : boot(); break;
+    case 'activate-admin': closeModal(); activateAdmin(); break;
+    case 'signout': signOut(); break;
+    case 'close': closeModal(); break;
+  }
+});
+
+document.addEventListener('input', e => {
+  const m = e.target.dataset?.model;
+  if (m === 'taskQuery') { state.taskQuery = e.target.value; $('#taskArea').innerHTML = taskArea(); if (state.taskView === 'list') $('#taskChips').innerHTML = statusChips(); }
+  if (m === 'teamQuery') { state.teamQuery = e.target.value; $('#peopleArea').innerHTML = peopleArea(); }
+});
+document.addEventListener('change', e => {
+  const m = e.target.dataset?.model;
+  if (m === 'taskAssignee') { state.taskAssignee = e.target.value; $('#taskArea').innerHTML = taskArea(); if (state.taskView === 'list') $('#taskChips').innerHTML = statusChips(); }
+  if (m === 'attEmployee') { state.attEmployee = e.target.value; $('#attArea').innerHTML = attendanceTable(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('#modal').classList.contains('hidden')) closeModal();
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role="button"][data-action]')) { e.preventDefault(); e.target.click(); }
+});
+$('#closeModal').addEventListener('click', closeModal);
+$('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+
+// Quietly refresh when the app comes back to the foreground after a while.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.bootedFor && state.loadedAt && Date.now() - state.loadedAt > 60000) refresh({ quiet: true });
+});
+
+db.auth.onAuthStateChange((event, session) => {
+  state.session = session; state.user = session?.user || null;
+  if (event === 'SIGNED_OUT') { state.bootedFor = null; showAuth(); return; }
+  // Token refreshes keep the current screen; only a new sign-in reloads the workspace.
+  if (event === 'SIGNED_IN' && session && session.user.id !== state.bootedFor) setTimeout(boot, 0);
+});
+
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 boot();
