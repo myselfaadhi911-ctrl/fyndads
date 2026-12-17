@@ -19,11 +19,14 @@
     return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
   };
 
+  // Next code after the highest one, keeping its letters (FBG027 -> FBG028). FBG when there are none.
   const nextEmployeeCode = employees => {
-    const nums = (employees || [])
-      .map(e => Number(String(e?.employee_code || '').replace(/\D/g, '')))
-      .filter(n => Number.isFinite(n) && n > 0);
-    return 'FYND' + String(Math.max(0, ...nums) + 1).padStart(3, '0');
+    let best = { n: 0, prefix: 'FBG' };
+    for (const e of employees || []) {
+      const m = String(e?.employee_code || '').trim().match(/^([A-Za-z]*)\D*(\d+)$/);
+      if (m && Number(m[2]) > best.n) best = { n: Number(m[2]), prefix: (m[1] || 'FBG').toUpperCase() };
+    }
+    return best.prefix + String(best.n + 1).padStart(3, '0');
   };
 
   const isOverdue = (task, now = new Date()) =>
