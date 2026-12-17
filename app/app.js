@@ -3,7 +3,7 @@ const SUPABASE_URL = 'https://wxbybbpxkjfeklhqxkul.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_AQGiQljqIZA-HcxXZxP5lw_BNPIVnsh';
 const ADMIN_EMAIL = 'myselfaadhi911@gmail.com';
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-const { TZ, STATUSES, esc, initials, dayKey, greeting, nextEmployeeCode, isOverdue, duration, filterTasks, countBy, ago, sortTasks } = window.FW;
+const { TZ, STATUSES, esc, initials, dayKey, greeting, nextEmployeeCode, isOverdue, duration, filterTasks, countBy, ago, sortTasks, istMinutes, monthCalendar } = window.FW;
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -13,7 +13,7 @@ const state = {
   employees: [], tasks: [], attendance: [], updates: [],
   page: 'overview',
   taskView: localStorage.getItem('fw-task-view') === 'list' ? 'list' : 'board',
-  taskStatus: 'all', taskQuery: '', taskAssignee: 'all', teamQuery: '', attEmployee: 'all',
+  taskStatus: 'all', taskQuery: '', taskAssignee: 'all', teamQuery: '', attEmployee: 'all', calEmp: null, calMonth: null, calCache: {},
   timer: null,
 };
 
@@ -170,6 +170,7 @@ async function loadData() {
   state.employees = emps.data || [];
   state.tasks = tasks.data || [];
   state.attendance = att.data || [];
+  state.calCache = {};
   state.updates = updates.data || [];
   state.profile = state.employees.find(x => x.user_id === state.user.id)
     || state.employees.find(x => (x.email || '').toLowerCase() === (state.user.email || '').toLowerCase());
@@ -406,8 +407,54 @@ function attendancePage() {
     ${stat('Last 7 days', duration(week), 'Hours worked', 'calendar', 'blue', true)}
     ${stat('Days present', days, 'In the last 30 days', 'check', '', true)}
   </div>
+  ${state.isAdmin ? `<section class="card cal-card" id="calArea">${calendarCard()}</section>` : ''}
   <div class="section-title"><h3>${state.isAdmin ? 'Team attendance' : 'Your attendance history'}</h3>${filter}</div>
   <section class="card table-wrap" id="attArea">${attendanceTable()}</section>`;
+}
+
+/* ---------- Attendance calendar (admins): one person's month ---------- */
+const CAL_LABEL = { present: 'On time', late: 'Late', absent: 'Absent', off: 'Sunday off', today: 'Not checked in yet', future: '', before: 'Before joining' };
+const curMonth = () => { const [y, m] = today().split('-').map(Number); return { y, m }; };
+const monthName = ({ y, m }) => new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const shortTime = d => { const t = istMinutes(d); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+const dayLabel = key => new Date(key + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+async function loadCalMonth(id, { y, m }) {
+  const key = `${id}|${y}-${m}`;
+  if (state.calCache[key]) return;
+  state.calCache[key] = { loading: true };
+  const from = new Date(`${y}-${String(m).padStart(2, '0')}-01T00:00:00+05:30`);
+  const to = new Date(`${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, '0')}-01T00:00:00+05:30`);
+  const { data, error } = await db.from('attendance').select('*').eq('employee_id', id)
+    .gte('check_in_at', from.toISOString()).lt('check_in_at', to.toISOString()).order('check_in_at', { ascending: true });
+  state.calCache[key] = error ? { error: error.message } : { rows: data || [] };
+  const area = $('#calArea'); if (area) area.innerHTML = calendarCard();
+}
+
+function calendarCard() {
+  const id = state.calEmp || state.profile.id, who = emp(id), mon = state.calMonth || curMonth(), now = curMonth();
+  const cached = state.calCache[`${id}|${mon.y}-${mon.m}`];
+  if (!cached) loadCalMonth(id, mon);
+  const isNow = mon.y === now.y && mon.m === now.m;
+  const head = `<div class="cal-head">
+    <div class="cal-who">${avatar(who?.full_name)}<div><h3>Attendance calendar</h3>
+      <select class="select" data-model="calEmp" aria-label="Choose a person">${state.employees.map(e => `<option value="${e.id}" ${e.id === id ? 'selected' : ''}>${esc(e.full_name)} · ${esc(e.employee_code)}</option>`).join('')}</select></div></div>
+    <div class="cal-nav"><button class="icon-btn flip" data-action="cal-prev" aria-label="Previous month" title="Previous month">${icon('arrow')}</button><strong>${monthName(mon)}</strong><button class="icon-btn" data-action="cal-next" aria-label="Next month" title="Next month" ${isNow ? 'disabled' : ''}>${icon('arrow')}</button></div>
+  </div>`;
+  if (!cached || cached.loading) return head + '<div class="cal-wait muted">Loading the month…</div>';
+  if (cached.error) return head + `<div class="cal-wait">${esc(cached.error)}</div>`;
+  const cal = monthCalendar(cached.rows, { year: mon.y, month: mon.m, todayKey: today(), joinedKey: who?.created_at ? dayKey(who.created_at) : null });
+  const sm = cal.summary;
+  const sum = `<div class="cal-sum"><span><i class="c-present"></i>Present <b>${sm.present}</b></span><span><i class="c-late"></i>Late <b>${sm.late}</b></span><span><i class="c-absent"></i>Absent <b>${sm.absent}</b></span><span>${icon('attendance')}Worked <b>${duration(sm.workedMs)}</b></span>${sm.missedOut ? `<span>No check-out <b>${sm.missedOut}</b></span>` : ''}</div>`;
+  const cell = c => {
+    if (!c.inMonth) return `<div class="cal-day out"><b>${c.day}</b></div>`;
+    const info = c.firstIn ? `${shortTime(c.firstIn)}${c.ms ? ' · ' + duration(c.ms) : ''}` : CAL_LABEL[c.status];
+    const title = `${dayLabel(c.key)} · ${CAL_LABEL[c.status] || 'Upcoming'}${c.firstIn ? ' · in ' + fmtTime(c.firstIn) : ''}${c.ms ? ' · ' + duration(c.ms) : ''}${c.missedOut ? ' · no check-out' : ''}`;
+    return `<div class="cal-day c-${c.status} ${c.key === today() ? 'is-today' : ''}" title="${esc(title)}"><b>${c.day}</b>${c.status === 'future' ? '' : `<small>${esc(c.firstIn ? shortTime(c.firstIn) : CAL_LABEL[c.status])}</small>`}${c.missedOut ? '<span class="cal-flag" aria-label="No check-out">!</span>' : ''}</div>`;
+  };
+  const grid = `<div class="cal-grid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="cal-dow">${d}</div>`).join('')}${cal.weeks.flat().map(cell).join('')}</div>`;
+  const legend = `<div class="cal-legend"><span><i class="c-present"></i>On time (by 9:30 am)</span><span><i class="c-late"></i>Late</span><span><i class="c-absent"></i>Absent</span><span><i class="c-off"></i>Sunday off</span><span><b class="cal-flag">!</b>No check-out</span></div>`;
+  return head + sum + grid + legend;
 }
 
 function attendanceTable() {
@@ -874,6 +921,11 @@ document.addEventListener('click', e => {
       else punchAttendance(a);
       break;
     case 'quick': quickSheet(); break;
+    case 'cal-prev': case 'cal-next': {
+      const c = state.calMonth || curMonth(), step = a.dataset.action === 'cal-next' ? 1 : -1;
+      const n = c.m + step; state.calMonth = { y: c.y + (n > 12 ? 1 : n < 1 ? -1 : 0), m: ((n + 11) % 12) + 1 };
+      $('#calArea').innerHTML = calendarCard(); break;
+    }
     case 'quick-update': pickTaskForUpdate(); break;
     case 'quick-status': setTaskStatus(id, a.dataset.status, a, { reopen: false }); break;
     case 'dismiss-welcome': remember(welcomeKey()); $('.welcome')?.remove(); break;
@@ -895,7 +947,11 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const m = e.target.dataset?.model;
   if (m === 'taskAssignee') { state.taskAssignee = e.target.value; $('#taskArea').innerHTML = taskArea(); if (state.taskView === 'list') $('#taskChips').innerHTML = statusChips(); }
-  if (m === 'attEmployee') { state.attEmployee = e.target.value; $('#attArea').innerHTML = attendanceTable(); }
+  if (m === 'attEmployee') {
+    state.attEmployee = e.target.value; $('#attArea').innerHTML = attendanceTable();
+    if (e.target.value !== 'all' && $('#calArea')) { state.calEmp = e.target.value; $('#calArea').innerHTML = calendarCard(); }
+  }
+  if (m === 'calEmp') { state.calEmp = e.target.value; $('#calArea').innerHTML = calendarCard(); }
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('#modal').classList.contains('hidden')) closeModal();

@@ -70,7 +70,50 @@
     ((a.due_at ? new Date(a.due_at) : Infinity) - (b.due_at ? new Date(b.due_at) : Infinity)) ||
     (new Date(b.created_at || 0) - new Date(a.created_at || 0)));
 
-  const FW = { TZ, STATUSES, esc, initials, dayKey, greeting, nextEmployeeCode, isOverdue, duration, filterTasks, countBy, ago, sortTasks };
+  // Minutes since midnight, India time (9:30 am -> 570).
+  const istMinutes = d => {
+    const p = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: TZ }).formatToParts(new Date(d));
+    return Number(p.find(x => x.type === 'hour').value) * 60 + Number(p.find(x => x.type === 'minute').value);
+  };
+
+  // One person's month as Monday-first weeks. Work starts at 9:30 am (later = late); Sunday is the weekly off.
+  // status: present | late | absent | off | today (no check-in yet) | future | before (before they joined)
+  const monthCalendar = (records, { year, month, todayKey, joinedKey = null, lateAfter = 570, now = new Date() }) => {
+    const byDay = {};
+    for (const r of records || []) (byDay[dayKey(r.check_in_at)] ||= []).push(r);
+    const keyOf = t => new Date(t).toISOString().slice(0, 10);
+    const first = Date.UTC(year, month - 1, 1), last = Date.UTC(year, month, 0);
+    const start = first - ((new Date(first).getUTCDay() + 6) % 7) * 864e5;
+    const end = last + ((7 - new Date(last).getUTCDay()) % 7) * 864e5;
+    const summary = { present: 0, late: 0, absent: 0, workedMs: 0, missedOut: 0 };
+    const weeks = [];
+    for (let t = start; t <= end; t += 864e5) {
+      const key = keyOf(t), dow = new Date(t).getUTCDay(), inMonth = t >= first && t <= last;
+      const recs = (byDay[key] || []).slice().sort((a, b) => new Date(a.check_in_at) - new Date(b.check_in_at));
+      const firstIn = recs[0]?.check_in_at || null;
+      const missedOut = key < todayKey && recs.some(r => !r.check_out_at);
+      const ms = recs.reduce((sum, r) => sum + (r.check_out_at ? new Date(r.check_out_at) - new Date(r.check_in_at)
+        : key === todayKey ? Math.max(0, new Date(now) - new Date(r.check_in_at)) : 0), 0);
+      let status;
+      if (key > todayKey) status = 'future';
+      else if (recs.length) status = dow !== 0 && istMinutes(firstIn) > lateAfter ? 'late' : 'present';
+      else if (joinedKey && key < joinedKey) status = 'before';
+      else if (dow === 0) status = 'off';
+      else status = key === todayKey ? 'today' : 'absent';
+      if (inMonth && status !== 'future') {
+        if (status === 'present' || status === 'late') summary.present++;
+        if (status === 'late') summary.late++;
+        if (status === 'absent') summary.absent++;
+        if (missedOut) summary.missedOut++;
+        summary.workedMs += ms;
+      }
+      if (!weeks.length || weeks.at(-1).length === 7) weeks.push([]);
+      weeks.at(-1).push({ key, day: new Date(t).getUTCDate(), inMonth, status, firstIn, ms, missedOut });
+    }
+    return { weeks, summary };
+  };
+
+  const FW = { TZ, STATUSES, esc, initials, dayKey, greeting, nextEmployeeCode, isOverdue, duration, filterTasks, countBy, ago, sortTasks, istMinutes, monthCalendar };
   if (typeof module !== 'undefined' && module.exports) module.exports = FW;
   else root.FW = FW;
 })(typeof window !== 'undefined' ? window : globalThis);
