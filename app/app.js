@@ -1,4 +1,4 @@
-/* FYNDADS Workspace — Supabase-backed PWA */
+/* FYNDADZ Workspace — Supabase-backed PWA */
 const SUPABASE_URL = 'https://wxbybbpxkjfeklhqxkul.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_AQGiQljqIZA-HcxXZxP5lw_BNPIVnsh';
 const ADMIN_EMAIL = 'myselfaadhi911@gmail.com';
@@ -42,7 +42,11 @@ const due = t => {
   const late = isOverdue(t);
   return `<span class="due ${late ? 'late' : ''}">${icon('calendar')}${late ? 'Overdue · ' : ''}${fmtDay(t.due_at)}</span>`;
 };
-const emptyState = (ic, title, text = '') => `<div class="empty">${icon(ic)}<strong>${esc(title)}</strong>${text ? `<span>${esc(text)}</span>` : ''}</div>`;
+const emptyState = (ic, title, text = '', action = '') => `<div class="empty"><span class="empty-art">${icon(ic)}<span class="spark">${icon('spark')}</span></span><strong>${esc(title)}</strong>${text ? `<span>${esc(text)}</span>` : ''}${action ? `<div class="empty-action">${action}</div>` : ''}</div>`;
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const COLUMN_EMPTY = { todo: 'Nothing waiting', in_progress: 'Nothing in progress', review: 'Nothing to review', completed: 'Finished work lands here' };
+const DAILY_LINES = ['Let’s make it unmissable.', 'Big ideas start with small steps.', 'Create something you’re proud of today.', 'Good work, in sync.', 'Share progress early. It helps the whole team.', 'Bold ideas, clear deadlines.', 'Make today count.'];
+const dailyLine = () => DAILY_LINES[Math.floor(new Date(today() + 'T00:00:00Z') / 864e5) % DAILY_LINES.length];
 const firstName = n => String(n || '').trim().split(/\s+/)[0] || 'there';
 
 /* ---------- Data helpers ---------- */
@@ -53,9 +57,19 @@ const todayRecords = empId => state.attendance.filter(a => dayKey(a.check_in_at)
 const openShift = () => todayRecords(state.profile?.id).find(a => !a.check_out_at);
 const workedMs = (records, now = Date.now()) => records.reduce((sum, a) => sum + Math.max(0, new Date(a.check_out_at || now) - new Date(a.check_in_at)), 0);
 const latestProgress = taskId => state.updates.find(u => u.task_id === taskId)?.progress_percent;
+const ownOpenTasks = () => sortTasks(state.tasks.filter(t => t.assigned_to === state.profile?.id && t.status !== 'completed'));
+const welcomeKey = () => 'fw-welcome-' + (state.user?.id || 'anon');
+const seenTasksKey = () => 'fw-seen-tasks-' + (state.user?.id || 'anon');
+const remember = (k, v = '1') => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
+function attendanceSummary(empId = state.profile.id) {
+  const mine = state.attendance.filter(a => a.employee_id === empId);
+  const week = workedMs(mine.filter(a => new Date(a.check_in_at) >= Date.now() - 7 * 864e5));
+  const days = new Set(mine.filter(a => new Date(a.check_in_at) >= Date.now() - 30 * 864e5).map(a => dayKey(a.check_in_at))).size;
+  return { week, days };
+}
 
 /* ---------- Theme ---------- */
-const THEME_BG = { light: '#f5f6fa', dark: '#0b0c10' };
+const THEME_BG = { light: '#f5f6fa', dark: '#090610' };
 const currentTheme = () => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
@@ -160,7 +174,7 @@ async function loadData() {
   state.profile = state.employees.find(x => x.user_id === state.user.id)
     || state.employees.find(x => (x.email || '').toLowerCase() === (state.user.email || '').toLowerCase());
   state.loadedAt = new Date();
-  if (!state.profile) throw new Error('Your email is not linked to an active FYNDADS employee profile yet. Ask the administrator to add your work email.');
+  if (!state.profile) throw new Error('Your email is not linked to an active FYNDADZ employee profile yet. Ask the administrator to add your work email.');
 }
 
 let booting = null;
@@ -187,6 +201,7 @@ async function doBoot() {
     $('#userName').textContent = state.profile.full_name;
     $('#userRole').textContent = state.isAdmin ? 'Administrator' : state.profile.job_title;
     $('#userInitials').outerHTML = avatar(state.profile.full_name).replace('<span class="avatar', '<span id="userInitials" class="avatar');
+    $('#fab').classList.remove('hidden');
     go(state.page);
     const qrEmployee = new URLSearchParams(location.search).get('employee');
     if (qrEmployee) {
@@ -195,6 +210,7 @@ async function doBoot() {
       history.replaceState(null, '', location.pathname);
     }
   } catch (e) {
+    $('#fab').classList.add('hidden');
     $('#userName').textContent = state.user.email || 'Signed in';
     $('#userRole').textContent = state.isAdmin ? 'Administrator' : 'Setup needed';
     $('#pageContent').innerHTML = `<section class="card card-pad">${emptyState('shield', 'Account setup needed', e.message)}
@@ -220,10 +236,11 @@ function loadingState() {
 function go(page) {
   if (!PAGES[page] || (page === 'reports' && !state.isAdmin)) page = 'overview';
   state.page = page;
+  if (page === 'tasks') remember(seenTasksKey());
   $$('[data-nav]').forEach(b => b.classList.toggle('active', b.dataset.nav === page && !b.classList.contains('brand')));
   $('#pageTitle').textContent = PAGES[page].title;
   $('#pageSub').textContent = state.isAdmin ? PAGES[page].sub + ' · Admin' : PAGES[page].sub;
-  document.title = PAGES[page].title + ' · FYNDADS Workspace';
+  document.title = PAGES[page].title + ' · FYNDADZ Workspace';
   render();
   window.scrollTo({ top: 0 });
 }
@@ -263,7 +280,8 @@ function updatesCard(limit = 6) {
     items.length ? items.map(u => {
       const e = emp(u.employee_id), t = state.tasks.find(x => x.id === u.task_id);
       return `<div class="row ${t ? 'clickable' : ''}" ${t ? `data-action="task" data-id="${t.id}"` : ''}>${avatar(e?.full_name)}<div class="row-main"><strong>${esc(e?.full_name || 'Team member')} · ${esc(t?.title || 'Task')}</strong><small>${esc(u.message)} · ${ago(u.created_at)}</small></div><span class="badge accent">${u.progress_percent ?? 0}%</span></div>`;
-    }).join('') : emptyState('activity', 'No updates yet', 'Progress updates on tasks will appear here.')
+    }).join('') : state.isAdmin ? emptyState('activity', 'No updates yet', 'When the team posts progress on a task, it shows up here.')
+      : emptyState('activity', 'No updates yet', 'Share what you finished. Your manager sees it right away.', ownOpenTasks().length ? `<button class="btn btn-soft btn-sm" data-action="quick-update">${icon('activity')}Post your first update</button>` : '')
   }</div></section>`;
 }
 
@@ -278,6 +296,36 @@ function punchButton(open, extra = '') {
 }
 
 /* ---------- Overview ---------- */
+function heroLine(open, late, present, total) {
+  if (state.isAdmin) {
+    const n = state.employees.length;
+    return `${present} of ${n} ${n === 1 ? 'person' : 'people'} ${present === 1 ? 'is' : 'are'} in today · ${plural(open.length, 'open task')}${late.length ? `, ${late.length} overdue` : ''}.`;
+  }
+  if (late.length) return `You have ${plural(late.length, 'overdue task')}. Let’s clear ${late.length === 1 ? 'it' : 'them'} first.`;
+  if (open.length) return `You have ${plural(open.length, 'task')} on your plate. You’ve got this.`;
+  return total ? 'Your list is clear. Nice work!' : 'Welcome aboard! Your tasks will show up here once they’re assigned.';
+}
+
+function welcomeCard() {
+  if (localStorage.getItem(welcomeKey())) return '';
+  const steps = state.isAdmin ? [
+    { done: state.employees.length > 1, title: 'Add your team', text: 'Create profiles and send sign-in invites.', attrs: 'data-nav="team"', cta: 'Open team' },
+    { done: state.tasks.length > 0, title: 'Create the first task', text: 'Give it a due date and a priority.', attrs: 'data-action="new-task"', cta: 'New task' },
+    { done: todayRecords().length > 0, title: 'See who’s in today', text: 'Attendance and hours, live.', attrs: 'data-nav="reports"', cta: 'Open reports' },
+  ] : [
+    { done: todayRecords(state.profile.id).length > 0, title: 'Check in when you start', text: 'One tap. Location is asked only then.', attrs: 'data-action="punch"', cta: 'Check in' },
+    { done: !!localStorage.getItem(seenTasksKey()), title: 'Look at your tasks', text: 'Everything assigned to you, by stage.', attrs: 'data-nav="tasks"', cta: 'Open tasks' },
+    { done: state.updates.some(u => u.employee_id === state.profile.id), title: 'Post a progress update', text: 'Tell your manager what you finished.', attrs: 'data-action="quick-update"', cta: 'Post update' },
+  ];
+  const n = steps.filter(x => x.done).length;
+  if (n === steps.length) return ''; // Nothing left to do, so stay out of the way.
+  return `<section class="card welcome">
+    <div class="welcome-head"><div><h3>Welcome to your workspace 👋</h3><p class="muted">${n} of 3 done · three quick steps to get going</p></div>
+      <button class="icon-btn" data-action="dismiss-welcome" aria-label="Hide the welcome steps" title="Hide">${icon('close')}</button></div>
+    <ol class="steps">${steps.map((x, i) => `<li class="${x.done ? 'done' : ''}"><span class="step-n">${x.done ? icon('check') : i + 1}</span><div><strong>${x.title}</strong><small>${x.text}</small></div>${x.done ? '<span class="badge green">Done</span>' : `<button class="btn btn-soft btn-sm" ${x.attrs}>${x.cta}</button>`}</li>`).join('')}</ol>
+  </section>`;
+}
+
 function overview() {
   const mine = myTasks();
   const open = mine.filter(t => t.status !== 'completed');
@@ -288,33 +336,51 @@ function overview() {
   const presentIds = new Set(todayRecords().map(a => a.employee_id));
   const pct = mine.length ? Math.round(done / mine.length * 100) : 0;
   const top = sortTasks(open).slice(0, 5);
+  const { week, days } = attendanceSummary();
 
   const stats = state.isAdmin
     ? stat('Team members', state.employees.length, 'Active profiles', 'team')
       + stat('Open tasks', open.length, 'Across the team', 'tasks', 'blue')
       + stat('Overdue', late.length, late.length ? 'Need attention' : 'All on track', 'flag', late.length ? 'amber' : 'green')
-      + stat('Present today', `${presentIds.size}<span class="muted" style="font-size:.6em;font-weight:600"> / ${state.employees.length}</span>`, 'Checked in · India time', 'attendance', 'green')
+      + stat('Present today', `${presentIds.size}<span class="muted" style="font-size:.6em"> / ${state.employees.length}</span>`, 'Checked in · India time', 'attendance', 'green')
     : stat('Open tasks', open.length, 'Assigned to you', 'tasks', 'blue')
       + stat('Overdue', late.length, late.length ? 'Need attention' : 'All on track', 'flag', late.length ? 'amber' : 'green')
       + stat('Completed', done, `${pct}% of your tasks`, 'check', 'green')
-      + stat('Today', shift ? 'Checked in' : mineToday.length ? 'Day complete' : 'Not started', mineToday.length ? duration(workedMs(mineToday)) + ' worked' : 'India time', 'attendance', '', true);
+      + stat('Today', shift ? 'Checked in' : mineToday.length ? 'Day complete' : 'Not started', mineToday.length ? duration(workedMs(mineToday)) + ' worked' : 'Not checked in yet', 'attendance', '', true);
 
-  const presence = state.isAdmin ? `<div class="row"><div class="row-main"><strong>Team presence</strong><small>${presentIds.size} of ${state.employees.length} checked in today</small></div><div style="display:flex">${state.employees.filter(e => presentIds.has(e.id)).slice(0, 5).map(e => avatar(e.full_name).replace('class="avatar', 'style="margin-left:-6px;box-shadow:0 0 0 2px var(--surface)" class="avatar')).join('')}</div></div>` : '';
+  const presence = state.isAdmin ? `<div class="row"><div class="row-main"><strong>Who’s in</strong><small>${presentIds.size} of ${state.employees.length} checked in today</small></div><div class="faces">${state.employees.filter(e => presentIds.has(e.id)).slice(0, 5).map(e => avatar(e.full_name)).join('') || '<span class="muted" style="font-size:12.5px">No one yet</span>'}</div></div>` : '';
+  const updatesToday = state.updates.filter(u => dayKey(u.created_at) === today()).length;
+  const second = state.isAdmin ? `<button class="btn btn-glass" data-action="new-task">${icon('plus')}New task</button>`
+    : ownOpenTasks().length ? `<button class="btn btn-glass" data-action="quick-update">${icon('activity')}Post update</button>`
+    : `<button class="btn btn-glass" data-nav="tasks">${icon('tasks')}My tasks</button>`;
+  const emptyTop = state.isAdmin
+    ? emptyState('check', 'All clear for now', 'Create a task to get the team moving.', `<button class="btn btn-primary btn-sm" data-action="new-task">${icon('plus')}Create a task</button>`)
+    : emptyState('check', 'You’re all caught up 🎉', 'New tasks from your manager will show up here.');
 
   return `
-  <div class="greeting"><div><h2>${greeting()}, ${esc(firstName(state.profile.full_name))}</h2><p>${state.isAdmin ? 'Here’s how the team is doing today.' : 'Here’s what’s on your plate today.'}</p></div><span class="date-pill">${icon('calendar')}${fmtLong(new Date())}</span></div>
+  <section class="hero">
+    <div class="hero-main">
+      <span class="hero-date">${icon('calendar')}${fmtLong(new Date())}</span>
+      <h2>${greeting()}, ${esc(firstName(state.profile.full_name))}</h2>
+      <p class="hero-line">${heroLine(open, late, presentIds.size, mine.length)}</p>
+      <p class="hero-quote">${icon('spark')}${esc(dailyLine())}</p>
+      <div class="hero-actions"><button class="btn ${shift ? 'btn-glass' : 'btn-light'}" data-action="punch">${icon('attendance')}${shift ? 'Check out' : 'Check in'}</button>${second}</div>
+    </div>
+    <div class="hero-clock ${shift ? 'on' : ''}"><small><span class="live-dot"></span>${shift ? 'Working since ' + fmtTime(shift.check_in_at) : mineToday.length ? 'Day complete' : 'Not checked in yet'}</small><div class="hero-time" data-live="worked">${duration(workedMs(mineToday))}</div><small>worked today</small></div>
+  </section>
+  ${welcomeCard()}
   <div class="stats">${stats}</div>
   <div class="grid-2">
     <section class="card"><div class="card-head"><h3>${state.isAdmin ? 'Priority tasks' : 'My priorities'}</h3><button class="btn btn-ghost btn-sm" data-nav="tasks">View all ${icon('arrow')}</button></div>
-      <div class="card-body">${top.length ? top.map(taskRow).join('') : emptyState('check', 'Nothing open right now', state.isAdmin ? 'Create a task to get the team moving.' : 'New tasks from your manager will show up here.')}</div></section>
-    <div class="stack">
-      <section class="card card-pad">
-        <div class="today-row"><div><p class="muted" style="font-size:12.5px;font-weight:500">${shift ? 'Checked in at ' + fmtTime(shift.check_in_at) : mineToday.length ? 'Checked out for today' : 'Not checked in yet'}</p><div class="today-time" data-live="worked">${duration(workedMs(mineToday))}</div><p class="muted" style="font-size:12.5px">worked today</p></div>${punchButton(shift)}</div>
-        <div class="mini-stats"><div><small>Tasks done</small><b>${done} / ${mine.length}</b></div><div><small>Completion</small><b>${pct}%</b></div></div>
-        <div class="progress" style="margin-top:12px"><span style="width:${pct}%"></span></div>
-        ${presence ? `<div style="margin-top:8px">${presence}</div>` : ''}
-      </section>
-    </div>
+      <div class="card-body">${top.length ? top.map(taskRow).join('') : emptyTop}</div></section>
+    <section class="card card-pad progress-card">
+      <div class="progress-top"><div class="ring" style="--p:${pct}" role="img" aria-label="${pct}% complete"><b>${pct}%</b></div>
+        <div><h3>${state.isAdmin ? 'Team progress' : 'Your progress'}</h3><p class="muted">${done} of ${plural(mine.length, 'task')} done${pct === 100 && mine.length ? ' · amazing!' : ''}</p></div></div>
+      <div class="mini-stats">${state.isAdmin
+        ? `<div><small>In today</small><b>${presentIds.size} / ${state.employees.length}</b></div><div><small>Updates today</small><b>${updatesToday}</b></div>`
+        : `<div><small>This week</small><b>${duration(week)}</b></div><div><small>Days present</small><b>${days}<span class="muted" style="font-weight:500;font-size:12px"> in 30 days</span></b></div>`}</div>
+      ${presence ? `<div style="margin-top:8px">${presence}</div>` : ''}
+    </section>
   </div>
   <div style="margin-top:14px">${updatesCard()}</div>`;
 }
@@ -323,10 +389,7 @@ function overview() {
 function attendancePage() {
   const shift = openShift();
   const mineToday = todayRecords(state.profile.id);
-  const mine = state.attendance.filter(a => a.employee_id === state.profile.id);
-  const weekAgo = Date.now() - 7 * 864e5, monthAgo = Date.now() - 30 * 864e5;
-  const week = workedMs(mine.filter(a => new Date(a.check_in_at) >= weekAgo));
-  const days = new Set(mine.filter(a => new Date(a.check_in_at) >= monthAgo).map(a => dayKey(a.check_in_at))).size;
+  const { week, days } = attendanceSummary();
   const filter = state.isAdmin ? `<select class="select" data-model="attEmployee" style="width:auto;height:34px"><option value="all">All team members</option>${state.employees.map(e => `<option value="${e.id}" ${state.attEmployee === e.id ? 'selected' : ''}>${esc(e.full_name)}</option>`).join('')}</select>` : '';
   return `
   <div class="page-head"><div><h2>Attendance</h2><p>Record your workday. Location is asked only when you check in or out.</p></div><span class="date-pill">${icon('calendar')}${fmtLong(new Date())}</span></div>
@@ -349,7 +412,7 @@ function attendancePage() {
 
 function attendanceTable() {
   const rows = state.attendance.filter(a => !state.isAdmin || state.attEmployee === 'all' || a.employee_id === state.attEmployee).slice(0, 40);
-  if (!rows.length) return emptyState('attendance', 'No attendance yet', 'Your check-ins will be listed here.');
+  if (!rows.length) return emptyState('attendance', 'No check-ins yet', state.isAdmin ? 'When the team checks in, their days are listed here.' : 'Tap Check in when you start work. Your days will be listed here.');
   const status = a => a.check_out_at ? '<span class="badge green">Complete</span>' : dayKey(a.check_in_at) === today() ? '<span class="badge s-in_progress"><span class="dot"></span>Working</span>' : '<span class="badge amber">No check-out</span>';
   const hours = a => a.check_out_at ? duration(new Date(a.check_out_at) - new Date(a.check_in_at)) : '—';
   const list = `<div class="att-list card-body">${rows.map(a => `<div class="row">${state.isAdmin ? avatar(emp(a.employee_id)?.full_name) : ''}<div class="row-main"><strong>${fmtDay(a.check_in_at)}${state.isAdmin ? ' · ' + esc(emp(a.employee_id)?.full_name || 'Employee') : ''}</strong><small>${fmtTime(a.check_in_at)} – ${a.check_out_at ? fmtTime(a.check_out_at) : '…'} · ${hours(a)}</small></div>${status(a)}</div>`).join('')}</div>`;
@@ -373,12 +436,13 @@ async function punchAttendance(btn) {
   const done = busy(btn, 'Getting location…');
   try {
     const pos = await getPosition();
-    btn.textContent = 'Saving…';
+    if (btn) btn.textContent = 'Saving…';
     const { error } = await db.functions.invoke('fyndads-auth-admin', { body: { action: 'punch_attendance', p_action: shift ? 'check_out' : 'check_in', p_lat: pos.lat, p_lng: pos.lng } });
     if (error) throw error;
-    toast(shift ? 'Checked out — see you tomorrow' : 'Checked in — have a great day');
+    toast(shift ? 'Checked out — see you tomorrow 👋' : 'Checked in — have a great day ✨');
     await loadData();
     render();
+    if (!shift) confetti();
   } catch (e) {
     done();
     toast(e.message || 'Attendance could not be saved', 'error');
@@ -415,27 +479,43 @@ function statusChips() {
 }
 
 function taskArea() {
-  if (!myTasks().length) return `<section class="card">${emptyState('tasks', state.isAdmin ? 'No tasks yet' : 'No tasks assigned yet', state.isAdmin ? 'Use “New task” to assign work to your team.' : 'When your manager assigns work, it will appear here.')}</section>`;
+  if (!myTasks().length) return `<section class="card">${emptyState('tasks', 'No tasks yet', state.isAdmin ? 'Create the first task and assign it to someone on the team.' : 'When your manager assigns work, it shows up here. Enjoy the calm!', state.isAdmin ? `<button class="btn btn-primary btn-sm" data-action="new-task">${icon('plus')}Create a task</button>` : '')}</section>`;
   if (state.taskView === 'board') {
     const list = visibleTasks(true);
     return `<div class="board">${STATUSES.map(s => {
       const col = list.filter(t => t.status === s);
-      return `<section class="column" data-status="${s}"><div class="column-head"><span class="dot"></span>${STATUS_LABEL[s]}<span class="count">${col.length}</span></div>${col.length ? col.map(taskCard).join('') : `<div class="column-empty">${state.taskQuery ? 'No matches' : 'Nothing here'}</div>`}</section>`;
+      return `<section class="column" data-status="${s}"><div class="column-head"><span class="dot"></span>${STATUS_LABEL[s]}<span class="count">${col.length}</span></div>${col.length ? col.map(t => taskCard(t)).join('') : `<div class="column-empty">${state.taskQuery ? 'No matches' : COLUMN_EMPTY[s]}</div>`}</section>`;
     }).join('')}</div>`;
   }
   const list = visibleTasks();
-  if (!list.length) return `<section class="card">${emptyState('search', 'No matching tasks', 'Try another search or status.')}</section>`;
+  if (!list.length) return `<section class="card">${emptyState('search', 'No matching tasks', 'Try another word, or clear the search.', '<button class="btn btn-ghost btn-sm" data-action="clear-task-filter">Clear search</button>')}</section>`;
   return `<div class="task-stack">${list.map(t => taskCard(t, true)).join('')}</div><section class="card table-wrap task-list-table"><table class="task-table"><thead><tr><th>Task</th><th>Status</th><th>Priority</th><th>Due</th>${state.isAdmin ? '<th>Assignee</th>' : ''}<th>Progress</th></tr></thead><tbody>${list.map(t => {
     const who = emp(t.assigned_to), p = latestProgress(t.id);
     return `<tr data-action="task" data-id="${t.id}"><td><div class="t-title">${esc(t.title)}</div><div class="t-desc">${esc(t.description || 'No description')}</div></td><td>${statusBadge(t.status)}</td><td>${prio(t.priority)}</td><td>${due(t) || '<span class="muted">—</span>'}</td>${state.isAdmin ? `<td><span class="person">${avatar(who?.full_name)}${esc(who?.full_name || '—')}</span></td>` : ''}<td style="min-width:110px">${p != null ? `<div class="progress" title="${p}%"><span style="width:${p}%"></span></div>` : '<span class="muted">—</span>'}</td></tr>`;
   }).join('')}</tbody></table></section>`;
 }
 
+// The one thing to do next with a task, as a button on its card.
+function nextStep(t) {
+  if (t.status === 'completed') return '';
+  if (state.isAdmin) {
+    const [to, label] = { todo: ['in_progress', 'Start'], in_progress: ['review', 'Send to review'], review: ['completed', 'Mark done'] }[t.status] || [];
+    return to ? `<button class="step-btn" data-action="quick-status" data-id="${t.id}" data-status="${to}">${icon(to === 'completed' ? 'check' : 'arrow')}${label}</button>` : '';
+  }
+  return t.assigned_to === state.profile.id ? `<button class="step-btn" data-action="update-task" data-id="${t.id}">${icon('activity')}Post update</button>` : '';
+}
+
 function taskCard(t, withStatus = false) {
-  const who = emp(t.assigned_to), p = latestProgress(t.id);
-  return `<button class="task" data-action="task" data-id="${t.id}"><h4>${esc(t.title)}</h4>${t.description ? `<p>${esc(t.description)}</p>` : ''}
-    ${p != null && t.status !== 'completed' ? `<div class="progress" style="margin-top:10px;height:6px"><span style="width:${p}%"></span></div>` : ''}
-    <div class="task-foot">${withStatus ? statusBadge(t.status) : ''}${prio(t.priority)}${due(t)}${state.isAdmin ? `<span class="who" title="${esc(who?.full_name || '')}">${avatar(who?.full_name)}</span>` : ''}</div></button>`;
+  const who = emp(t.assigned_to), by = emp(t.assigned_by), p = latestProgress(t.id);
+  const face = state.isAdmin ? who : by;
+  const faceTitle = state.isAdmin ? 'Assigned to ' + (who?.full_name || 'nobody') : 'From ' + (by?.full_name || 'your manager');
+  return `<article class="task p-${esc(t.priority || 'normal')} ${t.status === 'completed' ? 'is-done' : ''}" role="button" tabindex="0" data-action="task" data-id="${t.id}" aria-label="Open task ${esc(t.title)}">
+    <div class="task-top"><h4>${esc(t.title)}</h4>${face ? `<span class="who" title="${esc(faceTitle)}">${avatar(face.full_name)}</span>` : ''}</div>
+    ${t.description ? `<p>${esc(t.description)}</p>` : ''}
+    ${p != null && t.status !== 'completed' ? `<div class="task-progress"><div class="progress"><span style="width:${p}%"></span></div><b>${p}%</b></div>` : ''}
+    <div class="task-foot">${withStatus ? statusBadge(t.status) : ''}${prio(t.priority)}${due(t)}</div>
+    ${nextStep(t)}
+  </article>`;
 }
 
 function showTask(id) {
@@ -464,12 +544,13 @@ function showTask(id) {
     </div>`, { wide: true });
 }
 
-async function setTaskStatus(id, status, btn) {
-  const done = busy(btn, '…');
+async function setTaskStatus(id, status, btn, { reopen = true } = {}) {
+  const done = busy(btn, 'Saving…');
   const { error } = await db.from('tasks').update({ status, updated_at: new Date().toISOString() }).eq('id', id);
   if (error) { done(); toast(error.message, 'error'); return; }
-  await loadData(); render(); showTask(id);
-  toast('Moved to ' + STATUS_LABEL[status]);
+  await loadData(); render(); if (reopen) showTask(id);
+  if (status === 'completed') { confetti(); toast('Task done — great work! 🎉'); }
+  else toast('Moved to ' + STATUS_LABEL[status]);
 }
 
 function taskForm(task) {
@@ -500,7 +581,7 @@ function taskForm(task) {
     const result = editing ? await db.from('tasks').update(payload).eq('id', task.id) : await db.from('tasks').insert({ ...payload, assigned_by: state.profile.id });
     if (result.error) { done(); toast(result.error.message, 'error'); return; }
     closeModal(); await loadData(); render();
-    toast(editing ? 'Task updated' : 'Task created');
+    toast(editing ? 'Task updated' : 'Task created ✨');
   });
 }
 
@@ -524,7 +605,8 @@ function updateTask(id) {
     const { error } = await db.from('task_updates').insert({ task_id: id, employee_id: state.profile.id, message, progress_percent: Number(f.get('progress')) });
     if (error) { done(); toast(error.message, 'error'); return; }
     closeModal(); await loadData(); render();
-    toast('Update sent to your manager');
+    if (Number(f.get('progress')) === 100) { confetti(); toast('100% done — brilliant work! 🎉'); }
+    else toast('Update sent to your manager 🙌');
   });
 }
 
@@ -541,7 +623,7 @@ function peopleArea() {
   const q = state.teamQuery.trim().toLowerCase();
   const list = state.employees.filter(e => [e.full_name, e.employee_code, e.job_title, e.department].join(' ').toLowerCase().includes(q));
   setTimeout(() => { const c = $('#teamCount'); if (c) c.textContent = `${list.length} ${list.length === 1 ? 'person' : 'people'}`; });
-  if (!list.length) return `<section class="card">${emptyState('search', 'No one found', 'Try a different name or code.')}</section>`;
+  if (!list.length) return `<section class="card">${emptyState('search', 'No one found', 'Try a different name, code or role.', '<button class="btn btn-ghost btn-sm" data-action="clear-team-filter">Clear search</button>')}</section>`;
   const present = new Set(todayRecords().map(a => a.employee_id));
   return `<div class="people">${list.map(e => `
     <article class="card person-card" role="button" tabindex="0" data-action="person" data-id="${e.id}" aria-label="Open ${esc(e.full_name)}'s ID card">
@@ -557,21 +639,24 @@ function showEmployee(id) {
   const canSeeEmail = state.isAdmin || e.id === state.profile.id;
   showModal(`
     <div class="badge-card">
-      <div class="badge-band"><span class="brand"><img src="./fyndads-mark.svg" alt="">FYNDADS</span><span class="tag">Employee ID</span></div>
+      <div class="badge-band"><span class="pass-slot" aria-hidden="true"></span>
+        <div class="pass-row"><span class="brand"><span class="logo-word" role="img" aria-label="FYNDADZ"></span></span><span class="tag">Team pass</span></div></div>
       <div class="badge-body">
         ${avatar(e.full_name, 'xl')}
         <h3 id="modalTitle">${esc(e.full_name)}</h3>
-        <p class="muted">${esc(e.job_title)} · ${esc(e.department)}</p>
+        <p class="muted">${esc(e.job_title)}</p>
+        ${e.department ? `<span class="badge accent pass-dept">${esc(e.department)}</span>` : ''}
         <div class="qr-box"><canvas id="qrCanvas" width="328" height="328"></canvas></div>
         <div class="code" style="font-size:14px">${esc(e.employee_code)}</div>
         ${canSeeEmail && e.email ? `<p class="muted" style="font-size:12.5px;margin-top:6px">${esc(e.email)}</p>` : ''}
+        <div class="pass-foot"><span>FYNDADZ · Creative digital agency</span>${icon('spark')}</div>
       </div>
     </div>
     <div class="badge-actions" style="width:min(340px,100%);margin:14px auto 0">
       <button class="btn btn-primary" data-action="download-qr" data-code="${esc(e.employee_code)}">${icon('download')}Download QR</button>
       ${state.isAdmin ? `<button class="btn btn-ghost" data-action="edit-employee" data-id="${e.id}">${icon('edit')}Edit profile</button>` : `<button class="btn btn-ghost" data-action="close">Close</button>`}
     </div>
-    <p class="modal-note" style="text-align:center">Scan to open this profile in the FYNDADS Workspace.</p>`);
+    <p class="modal-note" style="text-align:center">Scan to open this profile in the FYNDADZ Workspace.</p>`);
   const url = location.origin + location.pathname + '?employee=' + encodeURIComponent(e.employee_code);
   if (window.QRCode) QRCode.toCanvas($('#qrCanvas'), url, { width: 328, margin: 1, color: { dark: '#11131f', light: '#ffffff' } });
   else $('.qr-box').innerHTML = '<p class="muted" style="font-size:12.5px;padding:12px">QR code could not load. Check your internet connection and try again.</p>';
@@ -692,6 +777,56 @@ function reportsPage() {
   <div style="margin-top:14px">${updatesCard(8)}</div>`;
 }
 
+/* ---------- Quick actions ---------- */
+function quickSheet() {
+  if (!state.profile) return;
+  const shift = openShift();
+  const tiles = [];
+  if (state.isAdmin) tiles.push(['new-task', 'plus', 'New task', 'Assign work to someone'], ['new-employee', 'team', 'Add employee', 'Invite a new team member']);
+  if (!state.isAdmin || ownOpenTasks().length) tiles.push(['quick-update', 'activity', 'Post an update', 'Tell your manager how it’s going']);
+  tiles.push(['punch', 'attendance', shift ? 'Check out' : 'Check in', shift ? 'Finish your workday' : 'Start your workday']);
+  tiles.push(['person', 'qr', 'My ID card', 'Show your QR team pass', state.profile.id]);
+  showModal(`<h3 class="modal-title" id="modalTitle">What would you like to do?</h3><p class="modal-sub">Quick actions, one tap away.</p>
+    <div class="quick-grid">${tiles.map(([a, ic, t, sub, id]) => `<button class="quick-tile" data-action="${a}"${id ? ` data-id="${id}"` : ''}><span class="stat-icon">${icon(ic)}</span><strong>${t}</strong><small>${sub}</small></button>`).join('')}</div>`);
+}
+
+function pickTaskForUpdate() {
+  const open = ownOpenTasks();
+  if (!open.length) {
+    showModal(`<h3 class="modal-title" id="modalTitle">Post an update</h3>${emptyState('check', 'No open tasks right now', 'When your manager assigns work, you can post updates on it here.')}<div class="modal-actions" style="justify-content:center"><button class="btn btn-ghost" data-action="close">Close</button></div>`);
+    return;
+  }
+  if (open.length === 1) { updateTask(open[0].id); return; }
+  showModal(`<h3 class="modal-title" id="modalTitle">Which task did you work on?</h3><p class="modal-sub">Pick one to post your update.</p>
+    <div class="pick-list">${open.map(t => `<button class="pick p-${esc(t.priority || 'normal')}" data-action="update-task" data-id="${t.id}"><span class="pick-edge"></span><span class="row-main"><strong>${esc(t.title)}</strong><small>${STATUS_LABEL[t.status]}${t.due_at ? ' · ' + (isOverdue(t) ? 'Overdue · ' : 'Due ') + fmtDay(t.due_at) : ''}</small></span>${icon('arrow')}</button>`).join('')}</div>`);
+}
+
+// A short burst of brand-coloured confetti. Skipped when the device asks for less motion.
+function confetti() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const c = document.createElement('canvas');
+  c.className = 'confetti'; c.setAttribute('aria-hidden', 'true'); document.body.appendChild(c);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), W = innerWidth, H = innerHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext('2d'); g.scale(dpr, dpr);
+  const colors = ['#8a2be2', '#a85dff', '#d3b1ff', '#f59e0b', '#10b981', '#3b82f6', '#ec4899'];
+  const bits = Array.from({ length: 150 }, () => ({
+    x: W / 2 + (Math.random() - .5) * W * .3, y: H * .38 + (Math.random() - .5) * 40,
+    vx: (Math.random() - .5) * 15, vy: -Math.random() * 14 - 5, r: Math.random() * Math.PI, vr: (Math.random() - .5) * .3,
+    w: 6 + Math.random() * 6, h: 5 + Math.random() * 5, c: colors[Math.random() * colors.length | 0],
+  }));
+  const start = performance.now(), life = 2600;
+  (function frame(now) {
+    const age = now - start;
+    g.clearRect(0, 0, W, H);
+    for (const b of bits) {
+      b.vy += .36; b.vx *= .99; b.x += b.vx; b.y += b.vy; b.r += b.vr;
+      g.save(); g.translate(b.x, b.y); g.rotate(b.r); g.globalAlpha = Math.max(0, 1 - age / life); g.fillStyle = b.c; g.fillRect(-b.w / 2, -b.h / 2, b.w, b.h); g.restore();
+    }
+    if (age < life) requestAnimationFrame(frame); else c.remove();
+  })(start);
+}
+
 /* ---------- Account sheet ---------- */
 function showAccount() {
   const p = state.profile;
@@ -734,7 +869,16 @@ document.addEventListener('click', e => {
     case 'edit-employee': editEmployee(id); break;
     case 'new-employee': createEmployee(); break;
     case 'download-qr': downloadQr(a.dataset.code); break;
-    case 'punch': punchAttendance(a); break;
+    case 'punch':
+      if (a.closest('#modal')) { closeModal(); toast('Getting your location…'); punchAttendance(null); }
+      else punchAttendance(a);
+      break;
+    case 'quick': quickSheet(); break;
+    case 'quick-update': pickTaskForUpdate(); break;
+    case 'quick-status': setTaskStatus(id, a.dataset.status, a, { reopen: false }); break;
+    case 'dismiss-welcome': remember(welcomeKey()); $('.welcome')?.remove(); break;
+    case 'clear-task-filter': state.taskQuery = ''; state.taskStatus = 'all'; render(); break;
+    case 'clear-team-filter': state.teamQuery = ''; render(); break;
     case 'theme': toggleTheme(); showAccount(); break;
     case 'refresh': closeModal(); state.bootedFor ? refresh() : boot(); break;
     case 'activate-admin': closeModal(); activateAdmin(); break;

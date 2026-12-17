@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>FYNDADS Workspace</title>
-<meta name="description" content="FYNDADS employee workspace">
+<title>FYNDADZ Workspace</title>
+<meta name="description" content="FYNDADZ employee workspace">
 <meta name="theme-color" content="#f5f6fa" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b0c10" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="icon" type="image/svg+xml" href="./fyndads-mark.svg">
-<link rel="apple-touch-icon" href="./fyndads-mark.svg">
+<link rel="icon" type="image/png" sizes="64x64" href="./brand/favicon-64.png">
+<link rel="apple-touch-icon" href="./brand/apple-touch-icon.png">
 <script>
  /* Set the theme before first paint so there is no flash. */
  (function(){try{var t=localStorage.getItem('fw-theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}})();
@@ -51,33 +51,35 @@
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.8c0 4.4 3.2 8.2 7.5 9.2 4.3-1 7.5-4.8 7.5-9.2V6L12 3Z"/><path d="m9 12 2.2 2.2L15.2 10"/></symbol>
   <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-7.5 4 15 3-7.5h4"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/></symbol>
  </defs>
 </svg>
 
 <!-- Sign in -->
 <section id="authView" class="auth">
  <aside class="auth-side">
-  <div class="brand brand-light"><img src="./fyndads-mark.svg" alt=""><span>FYNDADS<small>Workspace</small></span></div>
+  <span class="auth-symbol" aria-hidden="true"></span>
+  <div class="brand brand-light"><span class="logo-word" role="img" aria-label="FYNDADZ"></span><small>Workspace</small></div>
   <div class="auth-pitch">
    <h1>Good work.<br>In sync.</h1>
-   <p>Your team's attendance, tasks and people — in one calm place.</p>
+   <p>Attendance, tasks and people for the FYNDADZ crew — all in one place.</p>
    <ul class="auth-points">
     <li><svg class="i"><use href="#i-attendance"/></svg><span><b>One-tap check-in</b>Location is asked only when you punch in or out.</span></li>
     <li><svg class="i"><use href="#i-tasks"/></svg><span><b>Clear task board</b>See what's next, what's in review and what's done.</span></li>
     <li><svg class="i"><use href="#i-qr"/></svg><span><b>Digital ID cards</b>Every team member gets a QR employee ID.</span></li>
    </ul>
   </div>
-  <p class="auth-copy">© FYNDADS · People. Projects. Progress.</p>
+  <p class="auth-copy">© FYNDADZ · People. Projects. Progress.</p>
  </aside>
  <main class="auth-main">
   <button class="icon-btn theme-toggle auth-theme" type="button" aria-label="Switch theme"><svg class="i"><use href="#i-moon"/></svg></button>
   <div class="auth-card">
-   <div class="brand auth-mobile-brand"><img src="./fyndads-mark.svg" alt=""><span>FYNDADS<small>Workspace</small></span></div>
+   <div class="brand auth-mobile-brand"><span class="logo-word" role="img" aria-label="FYNDADZ"></span><small>Workspace</small></div>
    <h2>Sign in</h2>
-   <p class="muted">Use your registered FYNDADS email. We'll send you a secure one-time link — no password needed.</p>
+   <p class="muted">Use your registered FYNDADZ email. We'll send you a secure one-time link — no password needed.</p>
    <form id="loginForm" novalidate>
     <label class="label" for="loginEmail">Work email</label>
-    <div class="input-icon"><svg class="i"><use href="#i-mail"/></svg><input id="loginEmail" class="input" type="email" autocomplete="email" inputmode="email" placeholder="you@fyndads.com" required></div>
+    <div class="input-icon"><svg class="i"><use href="#i-mail"/></svg><input id="loginEmail" class="input" type="email" autocomplete="email" inputmode="email" placeholder="name@example.com" required></div>
     <button class="btn btn-primary btn-block" type="submit" id="loginSubmit">Send sign-in link <svg class="i"><use href="#i-arrow"/></svg></button>
    </form>
    <div id="authMessage" class="notice hidden" role="status" aria-live="polite"></div>
@@ -90,9 +92,9 @@
 <!-- Workspace -->
 <div id="appView" class="shell hidden">
  <aside class="sidebar">
-  <a class="brand" href="#" data-nav="overview"><img src="./fyndads-mark.svg" alt=""><span>FYNDADS<small>Workspace</small></span></a>
+  <a class="brand" href="#" data-nav="overview" aria-label="FYNDADZ Workspace home"><span class="logo-word" role="img" aria-label="FYNDADZ"></span><small>Workspace</small></a>
   <nav id="mainNav" class="nav" aria-label="Main">
-   <p class="nav-label">Workspace</p>
+   <p class="nav-label">Menu</p>
    <button class="nav-item" data-nav="overview"><svg class="i"><use href="#i-overview"/></svg>Overview</button>
    <button class="nav-item" data-nav="attendance"><svg class="i"><use href="#i-attendance"/></svg>Attendance</button>
    <button class="nav-item" data-nav="tasks"><svg class="i"><use href="#i-tasks"/></svg>Tasks<span class="nav-count" id="navTaskCount"></span></button>
@@ -107,7 +109,7 @@
 
  <div class="main">
   <header class="topbar">
-   <a class="brand topbar-brand" href="#" data-nav="overview"><img src="./fyndads-mark.svg" alt=""></a>
+   <a class="brand topbar-brand" href="#" data-nav="overview" aria-label="FYNDADZ Workspace home"><img src="./brand/icon-192.png" alt=""></a>
    <div class="topbar-title"><h1 id="pageTitle">Overview</h1><p id="pageSub">Your workspace</p></div>
    <div class="topbar-actions">
     <button id="activateAdmin" class="btn btn-soft btn-sm hidden" type="button"><svg class="i"><use href="#i-shield"/></svg><span>Activate admin</span></button>
@@ -120,6 +122,8 @@
   </header>
   <main id="pageContent" class="content" tabindex="-1"></main>
  </div>
+
+ <button id="fab" class="fab hidden" type="button" data-action="quick" aria-label="Quick actions" title="Quick actions"><svg class="i"><use href="#i-plus"/></svg></button>
 
  <nav id="bottomNav" class="bottom-nav" aria-label="Main">
   <button data-nav="overview"><svg class="i"><use href="#i-overview"/></svg><span>Home</span></button>

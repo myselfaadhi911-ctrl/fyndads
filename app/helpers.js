@@ -1,4 +1,4 @@
-/* FYNDADS Workspace — pure helpers (no DOM, no network). Browser: window.FW · Node: require() */
+/* FYNDADZ Workspace — pure helpers (no DOM, no network). Browser: window.FW · Node: require() */
 (function (root) {
   const TZ = 'Asia/Kolkata';
   const STATUSES = ['todo', 'in_progress', 'review', 'completed'];
